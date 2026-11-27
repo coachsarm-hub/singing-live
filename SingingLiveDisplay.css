@@ -901,6 +901,49 @@
   font: 700 12px 'DM Sans', sans-serif;
 }
 
+.popular-vote-card {
+  margin-top: 12px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 207, 92, 0.35);
+  background: linear-gradient(120deg, rgba(217, 119, 6, 0.16), rgba(16, 11, 5, 0.85));
+}
+
+.popular-vote-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.popular-vote-head span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--gold-bright);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.popular-vote-head small {
+  color: var(--muted);
+  font: 700 8px 'DM Sans', sans-serif;
+  letter-spacing: 1px;
+}
+
+.popular-vote-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  padding: 4px 0;
+  border-top: 1px solid rgba(255, 207, 92, 0.12);
+}
+
+.popular-vote-row b {
+  color: var(--gold);
+}
+
 .stats-row {
   display: flex;
   gap: 14px;

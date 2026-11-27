@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Activity, ArrowUpRight, Clock3, Crown, Headphones, Mic2, Music2, Radio, Sparkles, Star, Trophy, Users, Volume2, Wifi } from 'lucide-react';
+import { Activity, ArrowUpRight, Clock3, Crown, Headphones, Heart, Mic2, Music2, Radio, Sparkles, Star, Trophy, Users, Volume2, Wifi } from 'lucide-react';
 import { getAppsScriptUrl, normalizePhotoUrl, singingApi } from './api';
 import type { DisplayData } from './types';
 import './SingingLiveDisplay.css';
@@ -281,6 +281,21 @@ export function SingingLiveDisplay({ apiUrl: propApiUrl, pollIntervalMs = 4000 }
             <div><span>UP NEXT</span><b>{nextUp?.name ?? 'รอติดตาม'}</b></div>
             <span className="up-next-no">#{nextUp?.no ?? '—'}</span>
           </div>
+
+          {liveData?.popularVote?.showVoteOnDisplay && liveData.popularVote.standings.length > 0 && (
+            <div className="popular-vote-card">
+              <div className="popular-vote-head">
+                <span><Heart size={13} /> {liveData.popularVote.awardTitle}</span>
+                <small>POPULAR VOTE</small>
+              </div>
+              {liveData.popularVote.standings.slice(0, 3).map((item, idx) => (
+                <div key={item.contestantId} className="popular-vote-row">
+                  <span>{idx + 1}. #{item.no} {item.name}</span>
+                  <b>{item.votes} โหวต</b>
+                </div>
+              ))}
+            </div>
+          )}
 
           <div className="stats-row">
             <div><Users size={15} /><span>ผู้เข้าแข่งขัน</span><b>{totalContestants}</b></div>

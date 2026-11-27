@@ -8,6 +8,10 @@ import type {
   ResultRow,
   ScoreRecord,
   ShowSettings,
+  VoteCoupon,
+  VotePublicData,
+  VoteStanding,
+  VoteTopupRequest,
 } from './types';
 
 const STORAGE_KEY_URL = 'singing_live_apps_script_url';
@@ -209,5 +213,54 @@ export const singingApi = {
     payload: { name: string; song: string; artist?: string; phone?: string; photoUrl?: string }
   ): Promise<{ id: string; no: string; name: string; song: string; artist: string; round: string }> {
     return callPost(baseUrl, { action: 'registerContestant', payload });
+  },
+
+  getVoteData(baseUrl: string): Promise<VotePublicData> {
+    return callGet<VotePublicData>(baseUrl, 'getVoteData');
+  },
+
+  submitVote(
+    baseUrl: string,
+    payload: { contestantId: string; mode: 'free' | 'coupon'; deviceId?: string; couponCode?: string }
+  ): Promise<{ ok: boolean; addedPoints: number; standings: VoteStanding[] }> {
+    return callPost(baseUrl, { action: 'submitVote', payload });
+  },
+
+  submitTopupRequest(
+    baseUrl: string,
+    payload: { buyerName: string; phone: string; amount: number; points: number; slipUrl?: string }
+  ): Promise<{ id: string; status: string }> {
+    return callPost(baseUrl, { action: 'submitTopupRequest', payload });
+  },
+
+  getVoteAdminData(
+    baseUrl: string,
+    auth: AuthSession
+  ): Promise<{ standings: VoteStanding[]; coupons: VoteCoupon[]; topups: VoteTopupRequest[] }> {
+    return callPost(baseUrl, { action: 'getVoteAdminData', auth });
+  },
+
+  generateCoupons(
+    baseUrl: string,
+    auth: AuthSession,
+    payload: { count: number; points: number; note?: string }
+  ): Promise<{ created: VoteCoupon[] }> {
+    return callPost(baseUrl, { action: 'generateCoupons', auth, payload });
+  },
+
+  addManualVote(
+    baseUrl: string,
+    auth: AuthSession,
+    payload: { contestantId: string; points: number; note?: string }
+  ): Promise<{ standings: VoteStanding[] }> {
+    return callPost(baseUrl, { action: 'addManualVote', auth, payload });
+  },
+
+  reviewTopupRequest(
+    baseUrl: string,
+    auth: AuthSession,
+    payload: { id: string; decision: 'approved' | 'rejected' }
+  ): Promise<{ id: string; status: string; couponCode?: string }> {
+    return callPost(baseUrl, { action: 'reviewTopupRequest', auth, payload });
   },
 };

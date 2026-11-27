@@ -17,6 +17,9 @@ const SHEET_NAMES = {
   SCORES: 'Scores',
   SETTINGS: 'Settings',
   RESULTS: 'Results',
+  VOTES: 'Votes',
+  VOTE_COUPONS: 'VoteCoupons',
+  TOPUPS: 'Topups',
 };
 
 // ==========================================
@@ -114,6 +117,8 @@ function doGet(e) {
         return jsonResponse_({ ok: true, data: getDisplayData() });
       case 'getPublicContestants':
         return jsonResponse_({ ok: true, data: getContestants(round) });
+      case 'getVoteData':
+        return jsonResponse_({ ok: true, data: getVoteData() });
       default:
         return jsonResponse_({ ok: false, error: 'Unknown GET action: ' + action });
     }
@@ -138,6 +143,12 @@ function doPost(e) {
     }
     if (action === 'registerContestant') {
       return jsonResponse_({ ok: true, data: registerContestant(body.payload) });
+    }
+    if (action === 'submitVote') {
+      return jsonResponse_({ ok: true, data: submitVote(body.payload) });
+    }
+    if (action === 'submitTopupRequest') {
+      return jsonResponse_({ ok: true, data: submitTopupRequest(body.payload) });
     }
 
     // Judge or Admin actions
@@ -172,6 +183,14 @@ function doPost(e) {
         return jsonResponse_({ ok: true, data: updateSettings(body.payload) });
       case 'calculateResults':
         return jsonResponse_({ ok: true, data: calculateResults(body.round) });
+      case 'getVoteAdminData':
+        return jsonResponse_({ ok: true, data: getVoteAdminData() });
+      case 'generateCoupons':
+        return jsonResponse_({ ok: true, data: generateCoupons(body.payload) });
+      case 'addManualVote':
+        return jsonResponse_({ ok: true, data: addManualVote(body.payload) });
+      case 'reviewTopupRequest':
+        return jsonResponse_({ ok: true, data: reviewTopupRequest(body.payload) });
       default:
         return jsonResponse_({ ok: false, error: 'Unknown POST action: ' + action });
     }
@@ -336,6 +355,11 @@ function getDisplayData() {
     leaderboard,
     totalContestantsInRound: allContestants.length,
     criteria,
+    popularVote: {
+      showVoteOnDisplay: isTruthy_(settings.showVoteOnDisplay),
+      awardTitle: settings.awardTitle || 'รางวัลขวัญใจมหาชน',
+      standings: isTruthy_(settings.showVoteOnDisplay) ? computeVoteStandings_(allContestants) : [],
+    },
     updatedAt: new Date().toISOString(),
   };
 }
@@ -887,5 +911,257 @@ function parseJsonSafe_(str, fallback) {
     return JSON.parse(str);
   } catch (e) {
     return fallback;
+  }
+}
+
+// ==========================================
+// 9. POPULAR VOTE, COUPONS & TOP-UP SYSTEM
+// ==========================================
+
+function ensureVoteSheets_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  ensureSheet_(ss, SHEET_NAMES.VOTES, [
+    'id', 'contestantId', 'mode', 'points', 'deviceId', 'couponCode', 'note', 'createdAt',
+  ], []);
+  ensureSheet_(ss, SHEET_NAMES.VOTE_COUPONS, [
+    'code', 'points', 'used', 'usedByContestantId', 'usedAt', 'note',
+  ], []);
+  ensureSheet_(ss, SHEET_NAMES.TOPUPS, [
+    'id', 'buyerName', 'phone', 'amount', 'points', 'slipUrl', 'status', 'couponCode', 'createdAt',
+  ], []);
+}
+
+function computeVoteStandings_(contestantsList) {
+  ensureVoteSheets_();
+  const settings = getSettingsMap_();
+  const currentRound = String(settings.currentRound || '1');
+  const contestants = contestantsList || getAllRows_(SHEET_NAMES.CONTESTANTS)
+    .filter(c => String(c.round) === currentRound)
+    .sort((a, b) => Number(a.order || 0) - Number(b.order || 0));
+
+  const votes = getAllRows_(SHEET_NAMES.VOTES);
+  const voteTotals = {};
+  votes.forEach(v => {
+    const cid = String(v.contestantId || '');
+    voteTotals[cid] = (voteTotals[cid] || 0) + Number(v.points || 0);
+  });
+
+  return contestants
+    .map(c => ({
+      contestantId: c.id,
+      no: String(c.no),
+      name: c.name,
+      song: c.song,
+      photoUrl: c.photoUrl || '',
+      votes: voteTotals[c.id] || 0,
+    }))
+    .sort((a, b) => b.votes - a.votes);
+}
+
+function getVoteData() {
+  ensureVoteSheets_();
+  const settings = getSettingsMap_();
+  const currentRound = String(settings.currentRound || '1');
+  const contestants = getAllRows_(SHEET_NAMES.CONTESTANTS)
+    .filter(c => String(c.round) === currentRound)
+    .sort((a, b) => Number(a.order || 0) - Number(b.order || 0));
+
+  const standings = computeVoteStandings_(contestants);
+  return {
+    voteEnabled: settings.voteEnabled === undefined ? true : isTruthy_(settings.voteEnabled),
+    voteMode: String(settings.voteMode || 'both'),
+    awardTitle: String(settings.awardTitle || 'รางวัลขวัญใจมหาชน'),
+    showVoteOnDisplay: isTruthy_(settings.showVoteOnDisplay),
+    bankName: String(settings.bankName || ''),
+    bankAccountNo: String(settings.bankAccountNo || ''),
+    bankAccountName: String(settings.bankAccountName || ''),
+    votePricePerPoint: Number(settings.votePricePerPoint || 10),
+    contestants,
+    standings,
+  };
+}
+
+function submitVote(payload) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    ensureVoteSheets_();
+    const settings = getSettingsMap_();
+    if (settings.voteEnabled !== undefined && !isTruthy_(settings.voteEnabled)) {
+      throw new Error('ขณะนี้ปิดรับโหวตแล้ว');
+    }
+
+    const voteMode = String(settings.voteMode || 'both');
+    const mode = payload && payload.mode === 'coupon' ? 'coupon' : 'free';
+    if (voteMode === 'free' && mode === 'coupon') {
+      throw new Error('รอบนี้เปิดเฉพาะการโหวตฟรีเท่านั้น');
+    }
+    if (voteMode === 'coupon' && mode === 'free') {
+      throw new Error('รอบนี้เปิดเฉพาะการโหวตด้วยรหัสคูปองเท่านั้น');
+    }
+
+    const contestantId = String(payload && payload.contestantId || '').trim();
+    if (!contestantId) throw new Error('กรุณาเลือกผู้เข้าแข่งขัน');
+
+    const votesSheet = getSheet_(SHEET_NAMES.VOTES);
+    const nowIso = new Date().toISOString();
+
+    if (mode === 'free') {
+      const deviceId = String(payload && payload.deviceId || '').trim();
+      if (!deviceId) throw new Error('ไม่พบรหัสอุปกรณ์สำหรับการโหวตฟรี');
+      const existingVotes = getAllRows_(SHEET_NAMES.VOTES);
+      if (existingVotes.some(v => v.mode === 'free' && String(v.deviceId) === deviceId)) {
+        throw new Error('อุปกรณ์นี้ใช้สิทธิ์โหวตฟรีไปแล้ว (สามารถใช้รหัสคูปองโหวตเพิ่มได้)');
+      }
+      votesSheet.appendRow([
+        'V' + Date.now(),
+        contestantId,
+        'free',
+        1,
+        deviceId,
+        '',
+        'Free vote',
+        nowIso,
+      ]);
+      return { ok: true, addedPoints: 1, standings: computeVoteStandings_() };
+    }
+
+    // Coupon mode
+    const rawCode = String(payload && payload.couponCode || '').trim().toUpperCase();
+    if (!rawCode) throw new Error('กรุณากรอกรหัสคูปอง');
+
+    const couponSheet = getSheet_(SHEET_NAMES.VOTE_COUPONS);
+    const coupons = getAllRows_(SHEET_NAMES.VOTE_COUPONS);
+    const idx = coupons.findIndex(c => String(c.code || '').trim().toUpperCase() === rawCode);
+    if (idx < 0) throw new Error('ไม่พบรหัสคูปอง "' + rawCode + '"');
+    if (isTruthy_(coupons[idx].used)) throw new Error('รหัสคูปองนี้ถูกใช้งานไปแล้ว');
+
+    const points = Number(coupons[idx].points || 1);
+    couponSheet.getRange(idx + 2, 3, 1, 3).setValues([[true, contestantId, nowIso]]);
+
+    votesSheet.appendRow([
+      'V' + Date.now(),
+      contestantId,
+      'coupon',
+      points,
+      String(payload.deviceId || ''),
+      rawCode,
+      'Coupon vote',
+      nowIso,
+    ]);
+
+    return { ok: true, addedPoints: points, standings: computeVoteStandings_() };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function submitTopupRequest(payload) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    ensureVoteSheets_();
+    if (!payload || !String(payload.buyerName || '').trim()) {
+      throw new Error('กรุณาระบุชื่อผู้โอน / ผู้ซื้อคูปอง');
+    }
+    const points = Math.max(1, Number(payload.points || 1));
+    const amount = Math.max(0, Number(payload.amount || 0));
+    const id = 'TOP' + String(Date.now()).slice(-6);
+    const sheet = getSheet_(SHEET_NAMES.TOPUPS);
+    sheet.appendRow([
+      id,
+      String(payload.buyerName).trim(),
+      String(payload.phone || '').trim(),
+      amount,
+      points,
+      String(payload.slipUrl || '').trim(),
+      'pending',
+      '',
+      new Date().toISOString(),
+    ]);
+    return { id, status: 'pending' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getVoteAdminData() {
+  ensureVoteSheets_();
+  const standings = computeVoteStandings_();
+  const coupons = getAllRows_(SHEET_NAMES.VOTE_COUPONS).reverse();
+  const topups = getAllRows_(SHEET_NAMES.TOPUPS).reverse();
+  return { standings, coupons, topups };
+}
+
+function generateCoupons(payload) {
+  ensureVoteSheets_();
+  const count = Math.min(100, Math.max(1, Number(payload && payload.count || 1)));
+  const points = Math.max(1, Number(payload && payload.points || 1));
+  const note = String(payload && payload.note || 'Admin generated').trim();
+  const sheet = getSheet_(SHEET_NAMES.VOTE_COUPONS);
+  const existing = getAllRows_(SHEET_NAMES.VOTE_COUPONS).map(c => String(c.code));
+
+  const created = [];
+  const rowsToAppend = [];
+  for (let i = 0; i < count; i++) {
+    let code = '';
+    do {
+      code = 'VT-' + Math.random().toString(36).substring(2, 7).toUpperCase();
+    } while (existing.indexOf(code) >= 0);
+    existing.push(code);
+    rowsToAppend.push([code, points, false, '', '', note]);
+    created.push({ code, points, used: false, note });
+  }
+  const startRow = sheet.getLastRow() + 1;
+  sheet.getRange(startRow, 1, rowsToAppend.length, 6).setValues(rowsToAppend);
+  return { created };
+}
+
+function addManualVote(payload) {
+  ensureVoteSheets_();
+  const contestantId = String(payload && payload.contestantId || '').trim();
+  const points = Number(payload && payload.points || 0);
+  if (!contestantId || !points) throw new Error('กรุณาระบุผู้เข้าแข่งขันและจำนวนคะแนน');
+  const sheet = getSheet_(SHEET_NAMES.VOTES);
+  sheet.appendRow([
+    'V' + Date.now(),
+    contestantId,
+    'manual',
+    points,
+    '',
+    '',
+    String(payload.note || 'Admin manual vote').trim(),
+    new Date().toISOString(),
+  ]);
+  return { standings: computeVoteStandings_() };
+}
+
+function reviewTopupRequest(payload) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    ensureVoteSheets_();
+    const id = String(payload && payload.id || '').trim();
+    const decision = payload && payload.decision === 'approved' ? 'approved' : 'rejected';
+    const sheet = getSheet_(SHEET_NAMES.TOPUPS);
+    const rows = getAllRows_(SHEET_NAMES.TOPUPS);
+    const idx = rows.findIndex(r => r.id === id);
+    if (idx < 0) throw new Error('ไม่พบคำขอเติมคูปอง');
+    if (rows[idx].status !== 'pending') throw new Error('รายการนี้ถูกดำเนินการไปแล้ว');
+
+    let couponCode = '';
+    if (decision === 'approved') {
+      const gen = generateCoupons({
+        count: 1,
+        points: Number(rows[idx].points || 1),
+        note: 'Topup ' + id + ' (' + rows[idx].buyerName + ')',
+      });
+      couponCode = gen.created[0].code;
+    }
+
+    sheet.getRange(idx + 2, 7, 1, 2).setValues([[decision, couponCode]]);
+    return { id, status: decision, couponCode };
+  } finally {
+    lock.releaseLock();
   }
 }

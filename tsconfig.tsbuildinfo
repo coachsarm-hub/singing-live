@@ -1,1 +1,1 @@
-{"root":["./api.ts","./types.ts","./vite.config.ts","./adminpanel.tsx","./app.tsx","./registerform.tsx","./singinglivedisplay.tsx","./main.tsx"],"version":"5.8.3"}
+{"root":["./api.ts","./types.ts","./vite.config.ts","./adminpanel.tsx","./app.tsx","./registerform.tsx","./singinglivedisplay.tsx","./votepage.tsx","./main.tsx"],"version":"5.8.3"}

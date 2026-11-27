@@ -3,6 +3,7 @@ import {
   Award,
   CheckCircle2,
   ClipboardList,
+  Heart,
   KeyRound,
   LayoutDashboard,
   LogOut,
@@ -29,10 +30,21 @@ import {
   saveAppsScriptUrl,
   singingApi,
 } from './api';
-import type { AuthSession, Contestant, ContestantStatus, Criterion, DisplayMode, Judge } from './types';
+import type {
+  AuthSession,
+  Contestant,
+  ContestantStatus,
+  Criterion,
+  DisplayMode,
+  Judge,
+  VoteCoupon,
+  VoteMode,
+  VoteStanding,
+  VoteTopupRequest,
+} from './types';
 import './AdminPanel.css';
 
-type AdminTab = 'overview' | 'queue' | 'contestants' | 'scores' | 'results' | 'settings';
+type AdminTab = 'overview' | 'queue' | 'contestants' | 'scores' | 'results' | 'vote' | 'settings';
 
 export function AdminPanel({
   initialApiUrl,
@@ -83,6 +95,23 @@ export function AdminPanel({
     tickerText: '',
   });
   const [criteriaDraft, setCriteriaDraft] = useState<Criterion[]>([]);
+  const [voteAdmin, setVoteAdmin] = useState<{
+    standings: VoteStanding[];
+    coupons: VoteCoupon[];
+    topups: VoteTopupRequest[];
+  } | null>(null);
+  const [voteConfig, setVoteConfig] = useState({
+    voteEnabled: true,
+    voteMode: 'both' as VoteMode,
+    showVoteOnDisplay: false,
+    awardTitle: 'รางวัลขวัญใจมหาชน',
+    bankName: '',
+    bankAccountNo: '',
+    bankAccountName: '',
+    votePricePerPoint: 10,
+  });
+  const [couponGen, setCouponGen] = useState({ count: 10, points: 1, note: 'ขายหน้างาน' });
+  const [manualVote, setManualVote] = useState({ contestantId: '', points: 1, note: 'คะแนนหน้างาน' });
 
   const showToast = (text: string, type: 'ok' | 'err' = 'ok') => {
     setToast({ text, type });
@@ -104,6 +133,17 @@ export function AdminPanel({
           tickerText: String(data.settings.tickerText ?? ''),
         });
         setCriteriaDraft(data.criteria || []);
+        setVoteConfig({
+          voteEnabled: String(data.settings.voteEnabled ?? 'true').toLowerCase() !== 'false',
+          voteMode: (String(data.settings.voteMode || 'both') as VoteMode) || 'both',
+          showVoteOnDisplay: String(data.settings.showVoteOnDisplay ?? 'false').toLowerCase() === 'true',
+          awardTitle: String(data.settings.awardTitle || 'รางวัลขวัญใจมหาชน'),
+          bankName: String(data.settings.bankName || ''),
+          bankAccountNo: String(data.settings.bankAccountNo || ''),
+          bankAccountName: String(data.settings.bankAccountName || ''),
+          votePricePerPoint: Number(data.settings.votePricePerPoint || 10),
+        });
+        singingApi.getVoteAdminData(apiUrl, session).then(setVoteAdmin).catch(() => {});
         if (!selectedRound) setSelectedRound(data.round);
       } else {
         const data = await singingApi.getJudgeData(apiUrl, session, selectedRound || undefined);
@@ -656,6 +696,9 @@ export function AdminPanel({
         <button className={adminTab === 'results' ? 'active' : ''} onClick={() => setAdminTab('results')}>
           <Trophy size={16} /> ผลการแข่งขัน
         </button>
+        <button className={adminTab === 'vote' ? 'active' : ''} onClick={() => setAdminTab('vote')}>
+          <Heart size={16} /> โหวต &amp; ขวัญใจ
+        </button>
         <button className={adminTab === 'settings' ? 'active' : ''} onClick={() => setAdminTab('settings')}>
           <Monitor size={16} /> ควบคุมจอ &amp; ตั้งค่า
         </button>
@@ -700,6 +743,7 @@ export function AdminPanel({
                 {[
                   { label: 'หน้าจอแสดงผลสด (TV / โปรเจกเตอร์)', path: '/' },
                   { label: 'แบบฟอร์มสมัครเข้าประกวด (ผู้สมัคร)', path: '/register' },
+                  { label: 'หน้าโหวตขวัญใจ (ผู้ชม)', path: '/vote' },
                   { label: 'หน้าให้คะแนน (กรรมการ)', path: '/judge' },
                   { label: 'หน้าจัดการระบบ (Admin)', path: '/admin' },
                 ].map(item => {
@@ -1137,7 +1181,312 @@ export function AdminPanel({
           </div>
         )}
 
-        {/* 6. DISPLAY & SETTINGS */}
+        {/* 6. POPULAR VOTE & COUPONS */}
+        {adminTab === 'vote' && (
+          <div className="two-col-grid">
+            <div className="panel-card">
+              <h2><Heart size={18} /> ตั้งค่ารางวัลขวัญใจ &amp; บัญชีรับโอน</h2>
+              <form
+                className="inline-form"
+                onSubmit={async e => {
+                  e.preventDefault();
+                  setLoading(true);
+                  try {
+                    await singingApi.updateSettings(apiUrl, session, {
+                      voteEnabled: String(voteConfig.voteEnabled),
+                      voteMode: voteConfig.voteMode,
+                      showVoteOnDisplay: String(voteConfig.showVoteOnDisplay),
+                      awardTitle: voteConfig.awardTitle.trim(),
+                      bankName: voteConfig.bankName.trim(),
+                      bankAccountNo: voteConfig.bankAccountNo.trim(),
+                      bankAccountName: voteConfig.bankAccountName.trim(),
+                      votePricePerPoint: String(voteConfig.votePricePerPoint),
+                    });
+                    showToast('บันทึกการตั้งค่าโหวตและบัญชีธนาคารแล้ว');
+                    await refreshData();
+                  } catch (err) {
+                    showToast(err instanceof Error ? err.message : 'บันทึกไม่สำเร็จ', 'err');
+                  } finally {
+                    setLoading(false);
+                  }
+                }}
+              >
+                <div className="form-field">
+                  <label>ชื่อรางวัลพิเศษ</label>
+                  <input
+                    value={voteConfig.awardTitle}
+                    onChange={e => setVoteConfig({ ...voteConfig, awardTitle: e.target.value })}
+                  />
+                </div>
+                <div className="form-field">
+                  <label>รูปแบบการโหวต</label>
+                  <select
+                    value={voteConfig.voteMode}
+                    onChange={e => setVoteConfig({ ...voteConfig, voteMode: e.target.value as VoteMode })}
+                  >
+                    <option value="both">ทั้งโหวตฟรี (1 สิทธิ์/เครื่อง) + รหัสคูปอง</option>
+                    <option value="coupon">ใช้เฉพาะรหัสคูปองเท่านั้น</option>
+                    <option value="free">โหวตฟรีเท่านั้น (1 สิทธิ์/เครื่อง)</option>
+                  </select>
+                </div>
+                <label className="checkbox-inline">
+                  <input
+                    type="checkbox"
+                    checked={voteConfig.voteEnabled}
+                    onChange={e => setVoteConfig({ ...voteConfig, voteEnabled: e.target.checked })}
+                  />
+                  เปิดรับโหวตในหน้า /vote
+                </label>
+                <label className="checkbox-inline">
+                  <input
+                    type="checkbox"
+                    checked={voteConfig.showVoteOnDisplay}
+                    onChange={e => setVoteConfig({ ...voteConfig, showVoteOnDisplay: e.target.checked })}
+                  />
+                  แสดงผลรางวัลขวัญใจบนหน้าจอหลัก (TV)
+                </label>
+
+                <hr style={{ borderColor: 'rgba(255,255,255,0.08)', width: '100%' }} />
+                <div className="form-field">
+                  <label>ชื่อธนาคาร / พร้อมเพย์</label>
+                  <input
+                    placeholder="เช่น กสิกรไทย / พร้อมเพย์"
+                    value={voteConfig.bankName}
+                    onChange={e => setVoteConfig({ ...voteConfig, bankName: e.target.value })}
+                  />
+                </div>
+                <div className="form-field">
+                  <label>เลขที่บัญชี / เบอร์พร้อมเพย์</label>
+                  <input
+                    placeholder="เช่น 123-4-56789-0"
+                    value={voteConfig.bankAccountNo}
+                    onChange={e => setVoteConfig({ ...voteConfig, bankAccountNo: e.target.value })}
+                  />
+                </div>
+                <div className="form-field">
+                  <label>ชื่อบัญชี</label>
+                  <input
+                    placeholder="เช่น บจก. เสียงใหม่"
+                    value={voteConfig.bankAccountName}
+                    onChange={e => setVoteConfig({ ...voteConfig, bankAccountName: e.target.value })}
+                  />
+                </div>
+                <div className="form-field">
+                  <label>ราคาต่อ 1 คะแนนโหวต (บาท)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={voteConfig.votePricePerPoint}
+                    onChange={e => setVoteConfig({ ...voteConfig, votePricePerPoint: Number(e.target.value) })}
+                  />
+                </div>
+                <button type="submit" className="btn-primary" disabled={loading}>
+                  <Save size={15} /> บันทึกการตั้งค่าโหวต
+                </button>
+              </form>
+            </div>
+
+            <div style={{ display: 'grid', gap: 16, alignContent: 'start' }}>
+              <div className="panel-card">
+                <h2>สร้างรหัสคูปอง &amp; เพิ่มคะแนน Manual</h2>
+                <form
+                  className="inline-form"
+                  onSubmit={async e => {
+                    e.preventDefault();
+                    setLoading(true);
+                    try {
+                      const res = await singingApi.generateCoupons(apiUrl, session, couponGen);
+                      showToast(`สร้างคูปองใหม่ ${res.created.length} รหัสแล้ว`);
+                      await refreshData();
+                    } catch (err) {
+                      showToast(err instanceof Error ? err.message : 'สร้างคูปองไม่สำเร็จ', 'err');
+                    } finally {
+                      setLoading(false);
+                    }
+                  }}
+                >
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                    <div className="form-field">
+                      <label>จำนวนคูปอง (ใบ)</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={couponGen.count}
+                        onChange={e => setCouponGen({ ...couponGen, count: Number(e.target.value) })}
+                      />
+                    </div>
+                    <div className="form-field">
+                      <label>คะแนนต่อใบ</label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={couponGen.points}
+                        onChange={e => setCouponGen({ ...couponGen, points: Number(e.target.value) })}
+                      />
+                    </div>
+                  </div>
+                  <button type="submit" className="btn-secondary" disabled={loading}>
+                    <Plus size={15} /> สร้างรหัสคูปอง
+                  </button>
+                </form>
+
+                <form
+                  className="inline-form"
+                  onSubmit={async e => {
+                    e.preventDefault();
+                    if (!manualVote.contestantId) return;
+                    setLoading(true);
+                    try {
+                      await singingApi.addManualVote(apiUrl, session, manualVote);
+                      showToast(`เพิ่มคะแนนโหวต +${manualVote.points} แล้ว`);
+                      await refreshData();
+                    } catch (err) {
+                      showToast(err instanceof Error ? err.message : 'เพิ่มคะแนนไม่สำเร็จ', 'err');
+                    } finally {
+                      setLoading(false);
+                    }
+                  }}
+                >
+                  <div className="form-field">
+                    <label>เพิ่มคะแนนโหวตแบบ Manual (เช่น ดอกไม้/หน้างาน)</label>
+                    <select
+                      value={manualVote.contestantId}
+                      onChange={e => setManualVote({ ...manualVote, contestantId: e.target.value })}
+                      required
+                    >
+                      <option value="">-- เลือกผู้เข้าแข่งขัน --</option>
+                      {roundContestants.map(c => (
+                        <option key={c.id} value={c.id}>#{c.no} {c.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 8 }}>
+                    <input
+                      type="number"
+                      min={1}
+                      value={manualVote.points}
+                      onChange={e => setManualVote({ ...manualVote, points: Number(e.target.value) })}
+                    />
+                    <input
+                      placeholder="หมายเหตุ"
+                      value={manualVote.note}
+                      onChange={e => setManualVote({ ...manualVote, note: e.target.value })}
+                    />
+                  </div>
+                  <button type="submit" className="btn-primary" disabled={loading}>
+                    <Plus size={15} /> เพิ่มคะแนนโหวตทันที
+                  </button>
+                </form>
+              </div>
+
+              <div className="panel-card">
+                <h2>คำขอเติมคูปอง (ตรวจสลิป)</h2>
+                <div className="table-wrap">
+                  <table className="admin-table">
+                    <thead>
+                      <tr>
+                        <th>ผู้โอน</th>
+                        <th>ยอด/โหวต</th>
+                        <th>สลิป</th>
+                        <th>สถานะ / คูปอง</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(voteAdmin?.topups ?? []).slice(0, 15).map(t => (
+                        <tr key={t.id}>
+                          <td>
+                            <b>{t.buyerName}</b>
+                            <small style={{ display: 'block', color: '#94a3b8' }}>{t.phone}</small>
+                          </td>
+                          <td>{t.amount}฿ / {t.points} โหวต</td>
+                          <td>
+                            {t.slipUrl ? (
+                              <a href={t.slipUrl} target="_blank" rel="noreferrer" className="btn-sm">
+                                ดูสลิป
+                              </a>
+                            ) : '—'}
+                          </td>
+                          <td>
+                            {t.status === 'pending' ? (
+                              <div className="action-cell">
+                                <button
+                                  type="button"
+                                  className="btn-sm btn-live"
+                                  onClick={async () => {
+                                    const res = await singingApi.reviewTopupRequest(apiUrl, session, {
+                                      id: t.id,
+                                      decision: 'approved',
+                                    });
+                                    showToast(`อนุมัติแล้ว! รหัสคูปอง: ${res.couponCode}`);
+                                    await refreshData();
+                                  }}
+                                >
+                                  อนุมัติ
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn-sm"
+                                  onClick={async () => {
+                                    await singingApi.reviewTopupRequest(apiUrl, session, {
+                                      id: t.id,
+                                      decision: 'rejected',
+                                    });
+                                    showToast('ปฏิเสธคำขอแล้ว');
+                                    await refreshData();
+                                  }}
+                                >
+                                  ปฏิเสธ
+                                </button>
+                              </div>
+                            ) : (
+                              <span className={t.status === 'approved' ? 'status-pill done' : 'status-pill waiting'}>
+                                {t.couponCode || t.status}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="panel-card">
+                <h2>อันดับโหวต &amp; รหัสคูปองล่าสุด</h2>
+                <div style={{ display: 'grid', gap: 6, marginBottom: 12 }}>
+                  {(voteAdmin?.standings ?? []).slice(0, 5).map((s, idx) => (
+                    <div key={s.contestantId} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.88rem' }}>
+                      <span>{idx + 1}. #{s.no} {s.name}</span>
+                      <b style={{ color: '#fbbf24' }}>{s.votes} โหวต</b>
+                    </div>
+                  ))}
+                </div>
+                <small style={{ color: '#94a3b8' }}>คูปองที่ยังไม่ใช้ล่าสุด:</small>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+                  {(voteAdmin?.coupons ?? [])
+                    .filter(c => !c.used)
+                    .slice(0, 12)
+                    .map(c => (
+                      <button
+                        key={c.code}
+                        type="button"
+                        className="btn-sm"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(c.code);
+                          showToast(`คัดลอก ${c.code} (${c.points} โหวต)`);
+                        }}
+                      >
+                        {c.code} ({c.points})
+                      </button>
+                    ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 7. DISPLAY & SETTINGS */}
         {adminTab === 'settings' && (
           <div className="two-col-grid">
             <div className="panel-card">

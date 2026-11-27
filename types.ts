@@ -2,6 +2,51 @@ export type ContestantStatus = 'waiting' | 'live' | 'done';
 
 export type DisplayMode = 'auto' | 'force_show' | 'force_hide';
 
+export type VoteMode = 'free' | 'coupon' | 'both';
+
+export interface VoteStanding {
+  contestantId: string;
+  no: string;
+  name: string;
+  song?: string;
+  photoUrl?: string;
+  votes: number;
+}
+
+export interface VoteCoupon {
+  code: string;
+  points: number;
+  used: boolean;
+  usedByContestantId?: string;
+  usedAt?: string;
+  note?: string;
+}
+
+export interface VoteTopupRequest {
+  id: string;
+  buyerName: string;
+  phone: string;
+  amount: number;
+  points: number;
+  slipUrl?: string;
+  status: 'pending' | 'approved' | 'rejected';
+  couponCode?: string;
+  createdAt: string;
+}
+
+export interface VotePublicData {
+  voteEnabled: boolean;
+  voteMode: VoteMode;
+  awardTitle: string;
+  showVoteOnDisplay: boolean;
+  bankName: string;
+  bankAccountNo: string;
+  bankAccountName: string;
+  votePricePerPoint: number;
+  contestants: Contestant[];
+  standings: VoteStanding[];
+}
+
 export interface Contestant {
   id: string;
   no: string;
@@ -69,6 +114,14 @@ export interface ShowSettings {
   allowJudgeEdit?: boolean | string;
   tickerText: string;
   adminPin?: string;
+  voteEnabled?: boolean | string;
+  voteMode?: VoteMode;
+  showVoteOnDisplay?: boolean | string;
+  awardTitle?: string;
+  bankName?: string;
+  bankAccountNo?: string;
+  bankAccountName?: string;
+  votePricePerPoint?: number | string;
 }
 
 export interface DisplayJudgeScore {
@@ -95,6 +148,11 @@ export interface DisplayData {
   leaderboard: ResultRow[];
   totalContestantsInRound: number;
   criteria: Criterion[];
+  popularVote?: {
+    showVoteOnDisplay: boolean;
+    awardTitle: string;
+    standings: VoteStanding[];
+  };
   updatedAt: string;
 }
 
