@@ -231,6 +231,8 @@ function doPost(e) {
         return jsonResponse_({ ok: true, data: addManualVote(body.payload) });
       case 'reviewTopupRequest':
         return jsonResponse_({ ok: true, data: reviewTopupRequest(body.payload) });
+      case 'resetCompetitionData':
+        return jsonResponse_({ ok: true, data: resetCompetitionData(body.payload) });
       default:
         return jsonResponse_({ ok: false, error: 'Unknown POST action: ' + action });
     }
@@ -1367,6 +1369,41 @@ function reviewTopupRequest(payload) {
 
     sheet.getRange(idx + 2, 7, 1, 2).setValues([[decision, couponCode]]);
     return { id, status: decision, couponCode };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function resetCompetitionData(payload) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    ensureVoteSheets_();
+    const includeVotes = !payload || payload.includeVotes !== false;
+    const sheetsToClear = [
+      SHEET_NAMES.CONTESTANTS,
+      SHEET_NAMES.SCORES,
+      SHEET_NAMES.RESULTS,
+    ];
+    if (includeVotes) {
+      sheetsToClear.push(SHEET_NAMES.VOTES, SHEET_NAMES.VOTE_COUPONS, SHEET_NAMES.TOPUPS);
+    }
+
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    sheetsToClear.forEach(name => {
+      const sheet = ss.getSheetByName(name);
+      if (!sheet) return;
+      const lastRow = sheet.getLastRow();
+      const lastCol = sheet.getLastColumn();
+      if (lastRow > 1 && lastCol > 0) {
+        sheet.getRange(2, 1, lastRow - 1, lastCol).clearContent();
+      }
+    });
+
+    updateSettings({ currentRound: '1', roundName: 'รอบคัดเลือก' });
+    invalidatePublicCaches_();
+
+    return { clearedSheets: sheetsToClear, currentRound: '1' };
   } finally {
     lock.releaseLock();
   }

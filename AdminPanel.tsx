@@ -114,6 +114,7 @@ export function AdminPanel({
   const [manualVote, setManualVote] = useState({ contestantId: '', points: 1, note: 'คะแนนหน้างาน' });
   const [selectedPromoteIds, setSelectedPromoteIds] = useState<string[]>([]);
   const [promoteTargetRound, setPromoteTargetRound] = useState('2');
+  const [resetIncludeVotes, setResetIncludeVotes] = useState(true);
 
   const showToast = (text: string, type: 'ok' | 'err' = 'ok') => {
     setToast({ text, type });
@@ -1747,6 +1748,49 @@ export function AdminPanel({
                   </button>
                 </form>
               </div>
+            </div>
+
+            <div className="panel-card" style={{ borderColor: 'rgba(239, 68, 68, 0.35)' }}>
+              <h2 style={{ color: '#fca5a5' }}><Trash2 size={18} /> ล้างข้อมูลทดสอบเพื่อเริ่มงานจริง</h2>
+              <p style={{ color: '#cbd5e1', fontSize: '0.86rem', margin: '0 0 12px' }}>
+                ลบเฉพาะข้อมูลผู้เข้าแข่งขัน, คะแนน และผลสรุป (เก็บชื่องาน, กรรมการ, เกณฑ์คะแนน และเลขบัญชีไว้เหมือนเดิม) พร้อมรีเซ็ตกลับเป็นรอบที่ 1 และล้าง Cache ทันที
+              </p>
+              <label className="checkbox-inline" style={{ marginBottom: 12 }}>
+                <input
+                  type="checkbox"
+                  checked={resetIncludeVotes}
+                  onChange={e => setResetIncludeVotes(e.target.checked)}
+                />
+                ล้างข้อมูลโหวตดอกไม้, คูปอง และรายการเติมคูปองด้วย
+              </label>
+              <button
+                type="button"
+                className="btn-sm btn-danger"
+                style={{ padding: '10px 16px', fontSize: '0.9rem' }}
+                disabled={loading}
+                onClick={async () => {
+                  const confirmText = window.prompt(
+                    '⚠️ ยืนยันการล้างข้อมูลทดสอบทั้งหมด?\nพิมพ์คำว่า RESET เพื่อยืนยัน (หัวตาราง, ชื่องาน, กรรมการ และเกณฑ์คะแนนจะไม่ถูกลบ)'
+                  );
+                  if (confirmText?.trim().toUpperCase() !== 'RESET') {
+                    if (confirmText !== null) showToast('ยกเลิก: กรุณาพิมพ์ RESET ให้ถูกต้อง', 'err');
+                    return;
+                  }
+                  setLoading(true);
+                  try {
+                    await singingApi.resetCompetitionData(apiUrl, session, resetIncludeVotes);
+                    setSelectedRound('1');
+                    showToast('ล้างข้อมูลทดสอบและรีเซ็ตเป็นรอบที่ 1 เรียบร้อยแล้ว');
+                    await refreshData();
+                  } catch (err) {
+                    showToast(err instanceof Error ? err.message : 'ล้างข้อมูลไม่สำเร็จ', 'err');
+                  } finally {
+                    setLoading(false);
+                  }
+                }}
+              >
+                <Trash2 size={15} /> ล้างข้อมูลทดสอบเพื่อเริ่มงานจริง
+              </button>
             </div>
           </div>
         )}

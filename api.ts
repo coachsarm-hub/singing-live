@@ -285,4 +285,12 @@ export const singingApi = {
   ): Promise<{ id: string; status: string; couponCode?: string }> {
     return callPost(baseUrl, { action: 'reviewTopupRequest', auth, payload });
   },
+
+  resetCompetitionData(
+    baseUrl: string,
+    auth: AuthSession,
+    includeVotes = true
+  ): Promise<{ clearedSheets: string[]; currentRound: string }> {
+    return callPost(baseUrl, { action: 'resetCompetitionData', auth, payload: { includeVotes } });
+  },
 };
