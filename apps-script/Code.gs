@@ -119,6 +119,8 @@ function doGet(e) {
         return jsonResponse_({ ok: true, data: getContestants(round) });
       case 'getVoteData':
         return jsonResponse_({ ok: true, data: getVoteData() });
+      case 'lookupVoterCoupons':
+        return jsonResponse_({ ok: true, data: lookupVoterCoupons(e && e.parameter && e.parameter.last4) });
       default:
         return jsonResponse_({ ok: false, error: 'Unknown GET action: ' + action });
     }
@@ -923,9 +925,13 @@ function ensureVoteSheets_() {
   ensureSheet_(ss, SHEET_NAMES.VOTES, [
     'id', 'contestantId', 'mode', 'points', 'deviceId', 'couponCode', 'note', 'createdAt',
   ], []);
-  ensureSheet_(ss, SHEET_NAMES.VOTE_COUPONS, [
-    'code', 'points', 'used', 'usedByContestantId', 'usedAt', 'note',
+  const couponSheet = ensureSheet_(ss, SHEET_NAMES.VOTE_COUPONS, [
+    'code', 'points', 'used', 'usedByContestantId', 'usedAt', 'note', 'phoneLast4', 'remainingPoints',
   ], []);
+  const cHeaders = couponSheet.getRange(1, 1, 1, 8).getValues()[0];
+  if (!String(cHeaders[6] || '').trim()) couponSheet.getRange(1, 7).setValue('phoneLast4');
+  if (!String(cHeaders[7] || '').trim()) couponSheet.getRange(1, 8).setValue('remainingPoints');
+
   ensureSheet_(ss, SHEET_NAMES.TOPUPS, [
     'id', 'buyerName', 'phone', 'amount', 'points', 'slipUrl', 'status', 'couponCode', 'createdAt',
   ], []);
@@ -1026,7 +1032,7 @@ function submitVote(payload) {
       return { ok: true, addedPoints: 1, standings: computeVoteStandings_() };
     }
 
-    // Coupon mode
+    // Coupon mode (supports partial/split flower sending)
     const rawCode = String(payload && payload.couponCode || '').trim().toUpperCase();
     if (!rawCode) throw new Error('กรุณากรอกรหัสคูปอง');
 
@@ -1034,23 +1040,47 @@ function submitVote(payload) {
     const coupons = getAllRows_(SHEET_NAMES.VOTE_COUPONS);
     const idx = coupons.findIndex(c => String(c.code || '').trim().toUpperCase() === rawCode);
     if (idx < 0) throw new Error('ไม่พบรหัสคูปอง "' + rawCode + '"');
-    if (isTruthy_(coupons[idx].used)) throw new Error('รหัสคูปองนี้ถูกใช้งานไปแล้ว');
 
-    const points = Number(coupons[idx].points || 1);
-    couponSheet.getRange(idx + 2, 3, 1, 3).setValues([[true, contestantId, nowIso]]);
+    const totalPoints = Number(coupons[idx].points || 1);
+    const hasRemainingCol = coupons[idx].remainingPoints !== '' && coupons[idx].remainingPoints !== undefined;
+    const currentRemaining = hasRemainingCol
+      ? Number(coupons[idx].remainingPoints)
+      : (isTruthy_(coupons[idx].used) ? 0 : totalPoints);
+
+    if (currentRemaining <= 0 || isTruthy_(coupons[idx].used)) {
+      throw new Error('รหัสคูปองนี้ใช้ดอกไม้ครบจำนวนแล้ว');
+    }
+
+    const requestedSend = payload && payload.sendPoints ? Math.floor(Number(payload.sendPoints)) : currentRemaining;
+    if (isNaN(requestedSend) || requestedSend < 1) {
+      throw new Error('กรุณาระบุจำนวนดอกไม้อย่างน้อย 1 ดอก');
+    }
+    if (requestedSend > currentRemaining) {
+      throw new Error('คูปองนี้เหลือดอกไม้เพียง ' + currentRemaining + ' ดอก');
+    }
+
+    const newRemaining = currentRemaining - requestedSend;
+    const isFinished = newRemaining === 0;
+    couponSheet.getRange(idx + 2, 3, 1, 3).setValues([[isFinished, contestantId, nowIso]]);
+    couponSheet.getRange(idx + 2, 8).setValue(newRemaining);
 
     votesSheet.appendRow([
       'V' + Date.now(),
       contestantId,
       'coupon',
-      points,
+      requestedSend,
       String(payload.deviceId || ''),
       rawCode,
-      'Coupon vote',
+      'Coupon vote (' + requestedSend + ' flowers)',
       nowIso,
     ]);
 
-    return { ok: true, addedPoints: points, standings: computeVoteStandings_() };
+    return {
+      ok: true,
+      addedPoints: requestedSend,
+      remainingPoints: newRemaining,
+      standings: computeVoteStandings_(),
+    };
   } finally {
     lock.releaseLock();
   }
@@ -1093,11 +1123,56 @@ function getVoteAdminData() {
   return { standings, coupons, topups };
 }
 
+function lookupVoterCoupons(last4Raw) {
+  ensureVoteSheets_();
+  const last4 = String(last4Raw || '').replace(/\D/g, '').slice(-4);
+  if (last4.length !== 4) {
+    throw new Error('กรุณากรอกเลขท้ายเบอร์โทร 4 ตัว');
+  }
+
+  const coupons = getAllRows_(SHEET_NAMES.VOTE_COUPONS);
+  const activeCoupons = [];
+  let totalRemaining = 0;
+
+  coupons.forEach(c => {
+    const cLast4 = String(c.phoneLast4 || '').replace(/\D/g, '').slice(-4);
+    if (cLast4 !== last4) return;
+    const totalPts = Number(c.points || 1);
+    const hasRem = c.remainingPoints !== '' && c.remainingPoints !== undefined;
+    const rem = hasRem ? Number(c.remainingPoints) : (isTruthy_(c.used) ? 0 : totalPts);
+    if (rem > 0 && !isTruthy_(c.used)) {
+      totalRemaining += rem;
+      activeCoupons.push({
+        code: String(c.code),
+        points: totalPts,
+        remainingPoints: rem,
+        phoneLast4: cLast4,
+        used: false,
+        note: String(c.note || ''),
+      });
+    }
+  });
+
+  const topups = getAllRows_(SHEET_NAMES.TOPUPS);
+  const pendingTopups = topups
+    .filter(t => t.status === 'pending' && String(t.phone || '').replace(/\D/g, '').slice(-4) === last4)
+    .map(t => ({
+      id: String(t.id),
+      buyerName: String(t.buyerName || ''),
+      amount: Number(t.amount || 0),
+      points: Number(t.points || 0),
+      status: String(t.status),
+    }));
+
+  return { totalRemaining, activeCoupons, pendingTopups };
+}
+
 function generateCoupons(payload) {
   ensureVoteSheets_();
   const count = Math.min(100, Math.max(1, Number(payload && payload.count || 1)));
   const points = Math.max(1, Number(payload && payload.points || 1));
   const note = String(payload && payload.note || 'Admin generated').trim();
+  const phoneLast4 = String(payload && payload.phoneLast4 || '').replace(/\D/g, '').slice(-4);
   const sheet = getSheet_(SHEET_NAMES.VOTE_COUPONS);
   const existing = getAllRows_(SHEET_NAMES.VOTE_COUPONS).map(c => String(c.code));
 
@@ -1109,11 +1184,11 @@ function generateCoupons(payload) {
       code = 'VT-' + Math.random().toString(36).substring(2, 7).toUpperCase();
     } while (existing.indexOf(code) >= 0);
     existing.push(code);
-    rowsToAppend.push([code, points, false, '', '', note]);
-    created.push({ code, points, used: false, note });
+    rowsToAppend.push([code, points, false, '', '', note, phoneLast4, points]);
+    created.push({ code, points, remainingPoints: points, phoneLast4, used: false, note });
   }
   const startRow = sheet.getLastRow() + 1;
-  sheet.getRange(startRow, 1, rowsToAppend.length, 6).setValues(rowsToAppend);
+  sheet.getRange(startRow, 1, rowsToAppend.length, 8).setValues(rowsToAppend);
   return { created };
 }
 
@@ -1151,9 +1226,11 @@ function reviewTopupRequest(payload) {
 
     let couponCode = '';
     if (decision === 'approved') {
+      const phoneLast4 = String(rows[idx].phone || '').replace(/\D/g, '').slice(-4);
       const gen = generateCoupons({
         count: 1,
         points: Number(rows[idx].points || 1),
+        phoneLast4,
         note: 'Topup ' + id + ' (' + rows[idx].buyerName + ')',
       });
       couponCode = gen.created[0].code;

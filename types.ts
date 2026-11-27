@@ -16,10 +16,18 @@ export interface VoteStanding {
 export interface VoteCoupon {
   code: string;
   points: number;
+  remainingPoints?: number;
+  phoneLast4?: string;
   used: boolean;
   usedByContestantId?: string;
   usedAt?: string;
   note?: string;
+}
+
+export interface VoterLookupResult {
+  totalRemaining: number;
+  activeCoupons: VoteCoupon[];
+  pendingTopups: { id: string; buyerName: string; amount: number; points: number; status: string }[];
 }
 
 export interface VoteTopupRequest {

@@ -5,13 +5,14 @@ import {
   CreditCard,
   Flower2,
   Landmark,
+  Phone,
   RefreshCw,
   Ticket,
   Trophy,
   Upload,
 } from 'lucide-react';
 import { compressImageToDataUrl, getAppsScriptUrl, normalizePhotoUrl, singingApi } from './api';
-import type { VotePublicData } from './types';
+import type { VotePublicData, VoterLookupResult } from './types';
 import './AdminPanel.css';
 
 function getOrCreateDeviceId(): string {
@@ -25,14 +26,23 @@ function getOrCreateDeviceId(): string {
   return id;
 }
 
+const LAST4_STORAGE_KEY = 'singing_live_voter_last4';
+
 export function VotePage({ initialApiUrl }: { initialApiUrl?: string }) {
   const apiUrl = getAppsScriptUrl(initialApiUrl);
   const [data, setData] = useState<VotePublicData | null>(null);
   const [tab, setTab] = useState<'vote' | 'topup'>('vote');
   const [selectedContestantId, setSelectedContestantId] = useState('');
   const [couponCode, setCouponCode] = useState('');
+  const [sendPoints, setSendPoints] = useState(1);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  // 4-digit phone lookup wallet
+  const [last4Input, setLast4Input] = useState(() =>
+    typeof window !== 'undefined' ? window.localStorage.getItem(LAST4_STORAGE_KEY) || '' : ''
+  );
+  const [wallet, setWallet] = useState<VoterLookupResult | null>(null);
 
   // Top-up form
   const [buyerName, setBuyerName] = useState('');
@@ -51,17 +61,45 @@ export function VotePage({ initialApiUrl }: { initialApiUrl?: string }) {
     }
   }, [apiUrl]);
 
+  const lookupWallet = useCallback(
+    async (digits: string, silent = false) => {
+      const clean = digits.replace(/\D/g, '').slice(-4);
+      if (clean.length !== 4 || !apiUrl) return;
+      try {
+        const res = await singingApi.lookupVoterCoupons(apiUrl, clean);
+        setWallet(res);
+        window.localStorage.setItem(LAST4_STORAGE_KEY, clean);
+        if (res.activeCoupons.length > 0) {
+          const first = res.activeCoupons[0];
+          setCouponCode(first.code);
+          setSendPoints(1);
+        }
+      } catch (err) {
+        if (!silent) {
+          setMessage({ type: 'err', text: err instanceof Error ? err.message : 'ค้นหาไม่สำเร็จ' });
+        }
+      }
+    },
+    [apiUrl]
+  );
+
   useEffect(() => {
     loadData();
-  }, [loadData]);
+    if (last4Input.length === 4) {
+      lookupWallet(last4Input, true);
+    }
+  }, [loadData, lookupWallet, last4Input]);
+
+  const selectedCoupon = wallet?.activeCoupons.find(c => c.code === couponCode.trim().toUpperCase());
+  const maxSendable = selectedCoupon ? Number(selectedCoupon.remainingPoints ?? selectedCoupon.points) : undefined;
 
   const handleVote = async (mode: 'free' | 'coupon') => {
     if (!selectedContestantId) {
-      setMessage({ type: 'err', text: 'กรุณาเลือกผู้เข้าแข่งขันก่อนกดโหวต' });
+      setMessage({ type: 'err', text: 'กรุณาเลือกผู้เข้าแข่งขันก่อนกดส่งดอกไม้' });
       return;
     }
     if (mode === 'coupon' && !couponCode.trim()) {
-      setMessage({ type: 'err', text: 'กรุณากรอกรหัสคูปอง' });
+      setMessage({ type: 'err', text: 'กรุณากรอกรหัสคูปอง หรือรับคูปองด้วยเลขท้าย 4 ตัว' });
       return;
     }
     setLoading(true);
@@ -72,15 +110,23 @@ export function VotePage({ initialApiUrl }: { initialApiUrl?: string }) {
         mode,
         deviceId: getOrCreateDeviceId(),
         couponCode: mode === 'coupon' ? couponCode.trim().toUpperCase() : undefined,
+        sendPoints: mode === 'coupon' ? sendPoints : undefined,
       });
+      const remText =
+        mode === 'coupon' && res.remainingPoints !== undefined
+          ? ` (คูปองนี้เหลืออีก ${res.remainingPoints} ดอก)`
+          : '';
       setMessage({
         type: 'ok',
-        text: `ส่งดอกไม้สำเร็จ (+${res.addedPoints} ดอก = +${res.addedPoints} คะแนน)! ขอบคุณที่ร่วมส่งกำลังใจครับ`,
+        text: `ส่งดอกไม้สำเร็จ +${res.addedPoints} ดอก (+${res.addedPoints} คะแนน)${remText}!`,
       });
-      if (mode === 'coupon') setCouponCode('');
+      if (mode === 'coupon') {
+        if (res.remainingPoints === 0) setCouponCode('');
+        if (last4Input.length === 4) await lookupWallet(last4Input, true);
+      }
       await loadData();
     } catch (err) {
-      setMessage({ type: 'err', text: err instanceof Error ? err.message : 'โหวตไม่สำเร็จ' });
+      setMessage({ type: 'err', text: err instanceof Error ? err.message : 'ส่งดอกไม้ไม่สำเร็จ' });
     } finally {
       setLoading(false);
     }
@@ -94,6 +140,7 @@ export function VotePage({ initialApiUrl }: { initialApiUrl?: string }) {
     setLoading(true);
     setMessage(null);
     try {
+      const cleanLast4 = phone.replace(/\D/g, '').slice(-4);
       const res = await singingApi.submitTopupRequest(apiUrl, {
         buyerName: buyerName.trim(),
         phone: phone.trim(),
@@ -101,6 +148,10 @@ export function VotePage({ initialApiUrl }: { initialApiUrl?: string }) {
         points,
         slipUrl,
       });
+      if (cleanLast4.length === 4) {
+        setLast4Input(cleanLast4);
+        window.localStorage.setItem(LAST4_STORAGE_KEY, cleanLast4);
+      }
       setTopupSuccessId(res.id);
       setBuyerName('');
       setPhone('');
@@ -130,7 +181,14 @@ export function VotePage({ initialApiUrl }: { initialApiUrl?: string }) {
               </p>
             </div>
           </div>
-          <button type="button" className="btn-secondary" onClick={loadData}>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => {
+              loadData();
+              if (last4Input.length === 4) lookupWallet(last4Input, true);
+            }}
+          >
             <RefreshCw size={15} />
           </button>
         </div>
@@ -165,6 +223,61 @@ export function VotePage({ initialApiUrl }: { initialApiUrl?: string }) {
 
         {tab === 'vote' ? (
           <>
+            {showCoupon && (
+              <div className="url-config-box" style={{ marginBottom: 14 }}>
+                <label>
+                  <Phone size={13} style={{ verticalAlign: 'middle' }} /> รับคูปอง / เช็กยอดดอกไม้ด้วยเบอร์โทร (เลขท้าย 4 ตัว)
+                </label>
+                <div className="url-row">
+                  <input
+                    type="tel"
+                    maxLength={4}
+                    placeholder="กรอกเลขท้าย 4 ตัว เช่น 5678"
+                    value={last4Input}
+                    onChange={e => setLast4Input(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                  />
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => lookupWallet(last4Input, false)}
+                  >
+                    เช็กยอด
+                  </button>
+                </div>
+
+                {wallet && (
+                  <div style={{ marginTop: 10, fontSize: '0.85rem' }}>
+                    <div style={{ color: '#fbbf24', fontWeight: 700 }}>
+                      💐 ดอกไม้คงเหลือของคุณ: {wallet.totalRemaining} ดอก
+                    </div>
+                    {wallet.activeCoupons.length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+                        {wallet.activeCoupons.map(c => (
+                          <button
+                            key={c.code}
+                            type="button"
+                            className={couponCode === c.code ? 'btn-primary' : 'btn-sm'}
+                            style={{ padding: '4px 10px', fontSize: '0.78rem' }}
+                            onClick={() => {
+                              setCouponCode(c.code);
+                              setSendPoints(1);
+                            }}
+                          >
+                            {c.code} (เหลือ {c.remainingPoints} ดอก)
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {wallet.pendingTopups.length > 0 && (
+                      <div style={{ color: '#94a3b8', marginTop: 6 }}>
+                        ⏳ มีรายการแจ้งโอนรอ Admin อนุมัติ {wallet.pendingTopups.length} รายการ
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="contestant-pick-list" style={{ marginBottom: 18 }}>
               {(data?.contestants ?? []).map(c => {
                 const standing = data?.standings.find(s => s.contestantId === c.id);
@@ -208,23 +321,56 @@ export function VotePage({ initialApiUrl }: { initialApiUrl?: string }) {
 
                 {showCoupon && (
                   <div className="url-config-box" style={{ marginBottom: 0 }}>
-                    <label><Ticket size={13} style={{ verticalAlign: 'middle' }} /> ใช้รหัสคูปองส่งดอกไม้</label>
-                    <div className="url-row">
+                    <label><Ticket size={13} style={{ verticalAlign: 'middle' }} /> ใช้รหัสคูปองส่งดอกไม้ (แบ่งส่งให้ใครกี่ดอกก็ได้)</label>
+                    <div className="url-row" style={{ marginBottom: 8 }}>
                       <input
                         type="text"
-                        placeholder="กรอกรหัสคูปอง เช่น VT-A1B2C"
+                        placeholder="รหัสคูปอง เช่น VT-A1B2C"
                         value={couponCode}
                         onChange={e => setCouponCode(e.target.value.toUpperCase())}
                       />
-                      <button
-                        type="button"
-                        className="btn-primary"
-                        disabled={loading}
-                        onClick={() => handleVote('coupon')}
-                      >
-                        ส่งดอกไม้
-                      </button>
                     </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+                      <span style={{ fontSize: '0.82rem', color: '#cbd5e1' }}>จำนวนที่จะส่ง:</span>
+                      {[1, 3, 5, 10].map(n => (
+                        <button
+                          key={n}
+                          type="button"
+                          className={sendPoints === n ? 'btn-primary' : 'btn-sm'}
+                          style={{ padding: '4px 10px' }}
+                          disabled={maxSendable !== undefined && n > maxSendable}
+                          onClick={() => setSendPoints(n)}
+                        >
+                          {n} ดอก
+                        </button>
+                      ))}
+                      {maxSendable !== undefined && maxSendable > 0 && (
+                        <button
+                          type="button"
+                          className={sendPoints === maxSendable ? 'btn-primary' : 'btn-sm'}
+                          style={{ padding: '4px 10px' }}
+                          onClick={() => setSendPoints(maxSendable)}
+                        >
+                          ทั้งหมด ({maxSendable})
+                        </button>
+                      )}
+                      <input
+                        type="number"
+                        min={1}
+                        max={maxSendable}
+                        value={sendPoints}
+                        onChange={e => setSendPoints(Math.max(1, Number(e.target.value)))}
+                        style={{ width: 80 }}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      className="btn-primary btn-full"
+                      disabled={loading}
+                      onClick={() => handleVote('coupon')}
+                    >
+                      <Flower2 size={16} /> ส่งดอกไม้ {sendPoints} ดอกให้ผู้เข้าแข่งขันที่เลือก
+                    </button>
                   </div>
                 )}
               </div>
@@ -290,11 +436,24 @@ export function VotePage({ initialApiUrl }: { initialApiUrl?: string }) {
                 <h2 style={{ justifyContent: 'center', color: '#fbbf24' }}>ส่งคำขอเติมคูปองแล้ว!</h2>
                 <p style={{ color: '#cbd5e1', fontSize: '0.9rem' }}>
                   รหัสอ้างอิง: <b>{topupSuccessId}</b><br />
-                  กรุณารอ Admin ตรวจสอบสลิปและอนุมัติรหัสคูปองให้คุณ
+                  เมื่อ Admin อนุมัติแล้ว สามารถกลับไปที่หน้า <b>ส่งดอกไม้โหวต</b> แล้วกรอก <b>เลขท้าย 4 ตัว ({last4Input || 'เบอร์โทรของคุณ'})</b> เพื่อรับดอกไม้ไปแบ่งส่งได้เลยครับ!
                 </p>
-                <button type="button" className="btn-secondary" onClick={() => setTopupSuccessId('')}>
-                  ส่งคำขอรายการใหม่
-                </button>
+                <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={() => {
+                      setTopupSuccessId('');
+                      setTab('vote');
+                      if (last4Input.length === 4) lookupWallet(last4Input, true);
+                    }}
+                  >
+                    ไปหน้าส่งดอกไม้
+                  </button>
+                  <button type="button" className="btn-secondary" onClick={() => setTopupSuccessId('')}>
+                    ซื้อดอกไม้เพิ่ม
+                  </button>
+                </div>
               </div>
             ) : (
               <form className="login-form" onSubmit={handleTopupSubmit}>
@@ -333,9 +492,9 @@ export function VotePage({ initialApiUrl }: { initialApiUrl?: string }) {
                 </div>
 
                 <div className="form-field">
-                  <label>เบอร์โทร / ไลน์สำหรับรับรหัสคูปอง *</label>
+                  <label>เบอร์โทร (ใช้เลขท้าย 4 ตัวเพื่อรับดอกไม้) *</label>
                   <input
-                    type="text"
+                    type="tel"
                     placeholder="เช่น 081-234-5678"
                     value={phone}
                     onChange={e => setPhone(e.target.value)}

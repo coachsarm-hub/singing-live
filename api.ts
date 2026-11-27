@@ -10,6 +10,7 @@ import type {
   ShowSettings,
   VoteCoupon,
   VotePublicData,
+  VoterLookupResult,
   VoteStanding,
   VoteTopupRequest,
 } from './types';
@@ -220,10 +221,20 @@ export const singingApi = {
     return callGet<VotePublicData>(baseUrl, 'getVoteData');
   },
 
+  lookupVoterCoupons(baseUrl: string, last4: string): Promise<VoterLookupResult> {
+    return callGet<VoterLookupResult>(baseUrl, 'lookupVoterCoupons', { last4 });
+  },
+
   submitVote(
     baseUrl: string,
-    payload: { contestantId: string; mode: 'free' | 'coupon'; deviceId?: string; couponCode?: string }
-  ): Promise<{ ok: boolean; addedPoints: number; standings: VoteStanding[] }> {
+    payload: {
+      contestantId: string;
+      mode: 'free' | 'coupon';
+      deviceId?: string;
+      couponCode?: string;
+      sendPoints?: number;
+    }
+  ): Promise<{ ok: boolean; addedPoints: number; remainingPoints?: number; standings: VoteStanding[] }> {
     return callPost(baseUrl, { action: 'submitVote', payload });
   },
 
