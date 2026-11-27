@@ -824,13 +824,18 @@ function getAllRows_(sheetName) {
   const data = sheet.getDataRange().getValues();
   if (data.length <= 1) return [];
   const headers = data[0].map(h => String(h).trim());
+  if (sheetName === SHEET_NAMES.CONTESTANTS && (!headers[8] || !headers[9])) {
+    ensureContestantHeaders_(sheet);
+    if (!headers[8]) headers[8] = 'photoUrl';
+    if (!headers[9]) headers[9] = 'phone';
+  }
   const rows = [];
   for (let i = 1; i < data.length; i++) {
     const row = data[i];
     if (row.every(cell => cell === '' || cell === null)) continue;
     const obj = {};
     headers.forEach((h, idx) => {
-      obj[h] = row[idx];
+      if (h) obj[h] = row[idx];
     });
     rows.push(obj);
   }
