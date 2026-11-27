@@ -3,7 +3,7 @@ import {
   CheckCircle2,
   Copy,
   CreditCard,
-  Heart,
+  Flower2,
   Landmark,
   RefreshCw,
   Ticket,
@@ -75,7 +75,7 @@ export function VotePage({ initialApiUrl }: { initialApiUrl?: string }) {
       });
       setMessage({
         type: 'ok',
-        text: `โหวตสำเร็จ (+${res.addedPoints} คะแนน)! ขอบคุณที่ร่วมส่งกำลังใจครับ`,
+        text: `ส่งดอกไม้สำเร็จ (+${res.addedPoints} ดอก = +${res.addedPoints} คะแนน)! ขอบคุณที่ร่วมส่งกำลังใจครับ`,
       });
       if (mode === 'coupon') setCouponCode('');
       await loadData();
@@ -120,17 +120,13 @@ export function VotePage({ initialApiUrl }: { initialApiUrl?: string }) {
       <div className="admin-login-card" style={{ maxWidth: 680, marginTop: 18 }}>
         <div className="login-brand" style={{ justifyContent: 'space-between' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-            <div className="login-logo"><Heart size={24} /></div>
+            <div className="login-logo"><Flower2 size={24} /></div>
             <div>
-              <h1>{data?.awardTitle || 'โหวตรางวัลขวัญใจมหาชน'}</h1>
+              <h1>{data?.awardTitle || 'มอบดอกไม้รางวัลขวัญใจมหาชน'}</h1>
               <p>
                 {data?.voteEnabled === false
-                  ? 'ปิดรับโหวตชั่วคราว'
-                  : data?.voteMode === 'free'
-                  ? 'โหมด: โหวตฟรี (1 สิทธิ์/เครื่อง)'
-                  : data?.voteMode === 'coupon'
-                  ? 'โหมด: โหวตด้วยรหัสคูปอง'
-                  : 'โหมด: โหวตฟรี + รหัสคูปอง'}
+                  ? 'ปิดรับการส่งดอกไม้ชั่วคราว'
+                  : `💐 ดอกไม้ 1 ดอก = ${pricePerPoint} บาท = 1 คะแนน`}
               </p>
             </div>
           </div>
@@ -142,10 +138,10 @@ export function VotePage({ initialApiUrl }: { initialApiUrl?: string }) {
         {showCoupon && (
           <div className="role-switcher">
             <button type="button" className={tab === 'vote' ? 'active' : ''} onClick={() => setTab('vote')}>
-              <Heart size={16} /> โหวตผู้เข้าแข่งขัน
+              <Flower2 size={16} /> ส่งดอกไม้โหวต
             </button>
             <button type="button" className={tab === 'topup' ? 'active' : ''} onClick={() => setTab('topup')}>
-              <CreditCard size={16} /> เติม / ซื้อคูปองโหวต
+              <CreditCard size={16} /> ซื้อดอกไม้ / เติมคูปอง
             </button>
           </div>
         )}
@@ -189,7 +185,7 @@ export function VotePage({ initialApiUrl }: { initialApiUrl?: string }) {
                     </div>
                     <div className="pick-meta">
                       <span style={{ color: '#fbbf24', fontWeight: 700 }}>
-                        {standing?.votes ?? 0} โหวต
+                        💐 {standing?.votes ?? 0} ดอก
                       </span>
                     </div>
                   </button>
@@ -206,13 +202,13 @@ export function VotePage({ initialApiUrl }: { initialApiUrl?: string }) {
                     disabled={loading}
                     onClick={() => handleVote('free')}
                   >
-                    <Heart size={16} /> โหวตฟรีให้ผู้เข้าแข่งขันที่เลือก (1 คะแนน)
+                    <Flower2 size={16} /> ส่งดอกไม้ฟรีให้ผู้เข้าแข่งขันที่เลือก (1 ดอก = 1 คะแนน)
                   </button>
                 )}
 
                 {showCoupon && (
                   <div className="url-config-box" style={{ marginBottom: 0 }}>
-                    <label><Ticket size={13} style={{ verticalAlign: 'middle' }} /> ใช้รหัสคูปองโหวต</label>
+                    <label><Ticket size={13} style={{ verticalAlign: 'middle' }} /> ใช้รหัสคูปองส่งดอกไม้</label>
                     <div className="url-row">
                       <input
                         type="text"
@@ -226,7 +222,7 @@ export function VotePage({ initialApiUrl }: { initialApiUrl?: string }) {
                         disabled={loading}
                         onClick={() => handleVote('coupon')}
                       >
-                        ใช้คูปอง
+                        ส่งดอกไม้
                       </button>
                     </div>
                   </div>
@@ -251,7 +247,7 @@ export function VotePage({ initialApiUrl }: { initialApiUrl?: string }) {
                       }}
                     >
                       <span>{idx + 1}. #{s.no} {s.name}</span>
-                      <b style={{ color: '#fbbf24' }}>{s.votes} โหวต</b>
+                      <b style={{ color: '#fbbf24' }}>💐 {s.votes} ดอก ({s.votes} คะแนน)</b>
                     </div>
                   ))}
                 </div>
@@ -279,7 +275,7 @@ export function VotePage({ initialApiUrl }: { initialApiUrl?: string }) {
                     </button>
                   </div>
                   <div>ชื่อบัญชี: <b>{data.bankAccountName || '-'}</b></div>
-                  <small style={{ color: '#94a3b8' }}>อัตรา: {pricePerPoint} บาท = 1 คะแนนโหวต</small>
+                  <small style={{ color: '#94a3b8' }}>อัตรา: 💐 ดอกไม้ 1 ดอก = {pricePerPoint} บาท = 1 คะแนน</small>
                 </div>
               ) : (
                 <small style={{ color: '#fca5a5' }}>
@@ -303,7 +299,7 @@ export function VotePage({ initialApiUrl }: { initialApiUrl?: string }) {
             ) : (
               <form className="login-form" onSubmit={handleTopupSubmit}>
                 <div className="form-field">
-                  <label>เลือกจำนวนคะแนนโหวต</label>
+                  <label>เลือกจำนวนดอกไม้ (1 ดอก = {pricePerPoint} บาท = 1 คะแนน)</label>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
                     {[1, 5, 10, 20, 50].map(p => (
                       <button
@@ -312,7 +308,7 @@ export function VotePage({ initialApiUrl }: { initialApiUrl?: string }) {
                         className={points === p ? 'btn-primary' : 'btn-secondary'}
                         onClick={() => setPoints(p)}
                       >
-                        {p} โหวต ({p * pricePerPoint} ฿)
+                        💐 {p} ดอก ({p * pricePerPoint} ฿)
                       </button>
                     ))}
                   </div>
@@ -322,7 +318,7 @@ export function VotePage({ initialApiUrl }: { initialApiUrl?: string }) {
                     value={points}
                     onChange={e => setPoints(Math.max(1, Number(e.target.value)))}
                   />
-                  <small style={{ color: '#fbbf24' }}>ยอดโอนทั้งหมด: {totalAmount} บาท</small>
+                  <small style={{ color: '#fbbf24' }}>ยอดโอนทั้งหมด: {totalAmount} บาท (ได้ {points} ดอก / {points} คะแนน)</small>
                 </div>
 
                 <div className="form-field">

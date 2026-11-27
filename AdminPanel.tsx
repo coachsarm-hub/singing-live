@@ -1272,7 +1272,7 @@ export function AdminPanel({
                   />
                 </div>
                 <div className="form-field">
-                  <label>ราคาต่อ 1 คะแนนโหวต (บาท)</label>
+                  <label>ราคาดอกไม้ต่อ 1 ดอก / 1 คะแนน (บาท)</label>
                   <input
                     type="number"
                     min={1}
@@ -1317,7 +1317,7 @@ export function AdminPanel({
                       />
                     </div>
                     <div className="form-field">
-                      <label>คะแนนต่อใบ</label>
+                      <label>จำนวนดอกไม้ต่อใบ (1 ดอก = 1 คะแนน)</label>
                       <input
                         type="number"
                         min={1}
@@ -1399,7 +1399,7 @@ export function AdminPanel({
                             <b>{t.buyerName}</b>
                             <small style={{ display: 'block', color: '#94a3b8' }}>{t.phone}</small>
                           </td>
-                          <td>{t.amount}฿ / {t.points} โหวต</td>
+                          <td>{t.amount}฿ / 💐 {t.points} ดอก</td>
                           <td>
                             {t.slipUrl ? (
                               <a href={t.slipUrl} target="_blank" rel="noreferrer" className="btn-sm">
@@ -1458,7 +1458,7 @@ export function AdminPanel({
                   {(voteAdmin?.standings ?? []).slice(0, 5).map((s, idx) => (
                     <div key={s.contestantId} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.88rem' }}>
                       <span>{idx + 1}. #{s.no} {s.name}</span>
-                      <b style={{ color: '#fbbf24' }}>{s.votes} โหวต</b>
+                      <b style={{ color: '#fbbf24' }}>💐 {s.votes} ดอก ({s.votes} คะแนน)</b>
                     </div>
                   ))}
                 </div>
@@ -1477,7 +1477,7 @@ export function AdminPanel({
                           showToast(`คัดลอก ${c.code} (${c.points} โหวต)`);
                         }}
                       >
-                        {c.code} ({c.points})
+                        {c.code} (💐 {c.points} ดอก)
                       </button>
                     ))}
                 </div>
