@@ -13,9 +13,10 @@ import type {
 const STORAGE_KEY_URL = 'singing_live_apps_script_url';
 const DEPRECATED_URLS = [
   'https://script.google.com/macros/s/AKfycbwA-zRKndu3wXlRN-d2_MUHkP4E4v2u_76n2d7BrPuM_oDHZBlavAagB51j0eChKNpXHQ/exec',
+  'https://script.google.com/macros/s/AKfycbwJokytKbymjft87eMNUVGvh6Vg3ok2mnSDLWTgJrMom1K5AkiBgt3FEs9RmK0F_z4k/exec',
 ];
 const DEFAULT_APPS_SCRIPT_URL =
-  'https://script.google.com/macros/s/AKfycbwJokytKbymjft87eMNUVGvh6Vg3ok2mnSDLWTgJrMom1K5AkiBgt3FEs9RmK0F_z4k/exec';
+  'https://script.google.com/macros/s/AKfycbyrRMN1wq6I3UwqsM_zTH8rQ5Hslyx3OU6s6NtVdiGIgsvn-HVa34AfnM3UsCzUiJXp/exec';
 
 export function getAppsScriptUrl(explicitUrl?: string): string {
   if (explicitUrl) return explicitUrl.trim();
