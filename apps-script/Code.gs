@@ -22,6 +22,42 @@ const SHEET_NAMES = {
   TOPUPS: 'Topups',
 };
 
+const CACHE_KEYS = {
+  DISPLAY_DATA: 'display_data_v1',
+  VOTE_DATA: 'vote_data_v1',
+};
+
+function getCacheJson_(key) {
+  try {
+    const raw = CacheService.getScriptCache().get(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function setCacheJson_(key, obj, ttlSeconds) {
+  try {
+    const raw = JSON.stringify(obj);
+    if (raw && raw.length < 95000) {
+      CacheService.getScriptCache().put(key, raw, ttlSeconds || 30);
+    }
+  } catch (e) {
+    // Ignore cache write errors
+  }
+}
+
+function invalidatePublicCaches_() {
+  try {
+    CacheService.getScriptCache().removeAll([
+      CACHE_KEYS.DISPLAY_DATA,
+      CACHE_KEYS.VOTE_DATA,
+    ]);
+  } catch (e) {
+    // Ignore cache clear errors
+  }
+}
+
 // ==========================================
 // 1. INITIAL SETUP (Run once from Apps Script Editor)
 // ==========================================
@@ -258,6 +294,9 @@ function verifyAuth_(auth, allowedRoles) {
 // ==========================================
 
 function getDisplayData() {
+  const cached = getCacheJson_(CACHE_KEYS.DISPLAY_DATA);
+  if (cached) return cached;
+
   const settings = getSettingsMap_();
   const currentRound = String(settings.currentRound || '1');
   const displayMode = String(settings.displayMode || 'auto');
@@ -334,7 +373,7 @@ function getDisplayData() {
     .filter(() => displayMode !== 'force_hide')
     .sort((a, b) => Number(a.rank) - Number(b.rank));
 
-  return {
+  const payload = {
     settings: {
       showName: settings.showName || 'เสียงใหม่',
       showSubtitle: settings.showSubtitle || 'THE VOICE OF TOMORROW',
@@ -356,16 +395,27 @@ function getDisplayData() {
       totalScore: currentTotal,
       averageScore: currentAverage,
     },
-    leaderboard,
+    leaderboard: leaderboard.map((item, idx) => ({
+      ...item,
+      photoUrl: idx < 3 ? item.photoUrl : '',
+    })),
     totalContestantsInRound: allContestants.length,
     criteria,
     popularVote: {
       showVoteOnDisplay: isTruthy_(settings.showVoteOnDisplay),
       awardTitle: settings.awardTitle || 'รางวัลขวัญใจมหาชน',
-      standings: isTruthy_(settings.showVoteOnDisplay) ? computeVoteStandings_(allContestants) : [],
+      standings: isTruthy_(settings.showVoteOnDisplay)
+        ? computeVoteStandings_(allContestants).slice(0, 5).map((s, idx) => ({
+            ...s,
+            photoUrl: idx < 3 ? s.photoUrl : '',
+          }))
+        : [],
     },
     updatedAt: new Date().toISOString(),
   };
+
+  setCacheJson_(CACHE_KEYS.DISPLAY_DATA, payload, 30);
+  return payload;
 }
 
 // ==========================================
@@ -476,6 +526,7 @@ function saveContestant(payload) {
   }
 
   calculateResults(round);
+  invalidatePublicCaches_();
   return { id };
 }
 
@@ -520,6 +571,7 @@ function registerContestant(payload) {
 
     sheet.appendRow(rowData);
     calculateResults(round);
+    invalidatePublicCaches_();
 
     return {
       id,
@@ -540,6 +592,7 @@ function deleteContestant(id) {
   deleteRowsWhere_(SHEET_NAMES.SCORES, row => row.contestantId === id);
   const round = String(getSettingsMap_().currentRound || '1');
   calculateResults(round);
+  invalidatePublicCaches_();
   return { deleted: id };
 }
 
@@ -565,6 +618,7 @@ function updateContestantStatus(id, status) {
 
   const targetIdx = rows.findIndex(r => r.id === id);
   sheet.getRange(targetIdx + 2, 8).setValue(status);
+  invalidatePublicCaches_();
   return { id, status };
 }
 
@@ -621,6 +675,7 @@ function promoteContestants(payload) {
     });
 
     calculateResults(targetRound);
+    invalidatePublicCaches_();
     return { promotedCount, skippedCount, targetRound };
   } finally {
     lock.releaseLock();
@@ -650,6 +705,7 @@ function saveJudge(payload) {
 
   const round = String(getSettingsMap_().currentRound || '1');
   calculateResults(round);
+  invalidatePublicCaches_();
   return { id };
 }
 
@@ -658,6 +714,7 @@ function deleteJudge(id) {
   deleteRowsWhere_(SHEET_NAMES.JUDGES, row => row.id === id);
   const round = String(getSettingsMap_().currentRound || '1');
   calculateResults(round);
+  invalidatePublicCaches_();
   return { deleted: id };
 }
 
@@ -677,6 +734,7 @@ function saveCriteria(criteriaList) {
     Number(c.order || idx + 1),
   ]);
   sheet.getRange(2, 1, rows.length, 4).setValues(rows);
+  invalidatePublicCaches_();
   return { count: rows.length };
 }
 
@@ -743,6 +801,7 @@ function saveScore(payload, actor) {
     }
 
     const results = calculateResults(round);
+    invalidatePublicCaches_();
     return { contestantId, judgeId, round, totalScore, results };
   } finally {
     lock.releaseLock();
@@ -768,6 +827,7 @@ function updateSettings(payload) {
   if (payload.currentRound) {
     calculateResults(String(payload.currentRound));
   }
+  invalidatePublicCaches_();
   return getSettingsMap_();
 }
 
@@ -1026,6 +1086,9 @@ function computeVoteStandings_(contestantsList) {
 }
 
 function getVoteData() {
+  const cached = getCacheJson_(CACHE_KEYS.VOTE_DATA);
+  if (cached) return cached;
+
   ensureVoteSheets_();
   const settings = getSettingsMap_();
   const currentRound = String(settings.currentRound || '1');
@@ -1034,7 +1097,7 @@ function getVoteData() {
     .sort((a, b) => Number(a.order || 0) - Number(b.order || 0));
 
   const standings = computeVoteStandings_(contestants);
-  return {
+  const result = {
     voteEnabled: settings.voteEnabled === undefined ? true : isTruthy_(settings.voteEnabled),
     voteMode: String(settings.voteMode || 'both'),
     awardTitle: String(settings.awardTitle || 'รางวัลขวัญใจมหาชน'),
@@ -1046,6 +1109,8 @@ function getVoteData() {
     contestants,
     standings,
   };
+  setCacheJson_(CACHE_KEYS.VOTE_DATA, result, 30);
+  return result;
 }
 
 function submitVote(payload) {
@@ -1090,6 +1155,7 @@ function submitVote(payload) {
         'Free vote',
         nowIso,
       ]);
+      invalidatePublicCaches_();
       return { ok: true, addedPoints: 1, standings: computeVoteStandings_() };
     }
 
@@ -1136,6 +1202,7 @@ function submitVote(payload) {
       nowIso,
     ]);
 
+    invalidatePublicCaches_();
     return {
       ok: true,
       addedPoints: requestedSend,
@@ -1269,6 +1336,7 @@ function addManualVote(payload) {
     String(payload.note || 'Admin manual vote').trim(),
     new Date().toISOString(),
   ]);
+  invalidatePublicCaches_();
   return { standings: computeVoteStandings_() };
 }
 
