@@ -418,6 +418,7 @@ function saveContestant(payload) {
   if (!payload || !payload.name) throw new Error('กรุณาระบุชื่อผู้เข้าแข่งขัน');
 
   const sheet = getSheet_(SHEET_NAMES.CONTESTANTS);
+  ensureContestantHeaders_(sheet);
   const rows = getAllRows_(SHEET_NAMES.CONTESTANTS);
   const round = String(payload.round || getSettingsMap_().currentRound || '1');
 
@@ -466,6 +467,7 @@ function registerContestant(payload) {
     }
 
     const sheet = getSheet_(SHEET_NAMES.CONTESTANTS);
+    ensureContestantHeaders_(sheet);
     const rows = getAllRows_(SHEET_NAMES.CONTESTANTS);
     const round = '1';
     const roundRows = rows.filter(r => String(r.round) === round);
@@ -799,6 +801,16 @@ function calculateResults(roundParam, readOnlyIfPossible) {
 // ==========================================
 // 8. HELPERS
 // ==========================================
+
+function ensureContestantHeaders_(sheet) {
+  const headers = sheet.getRange(1, 1, 1, 10).getValues()[0];
+  if (!String(headers[8] || '').trim()) {
+    sheet.getRange(1, 9).setValue('photoUrl');
+  }
+  if (!String(headers[9] || '').trim()) {
+    sheet.getRange(1, 10).setValue('phone');
+  }
+}
 
 function getSheet_(name) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
