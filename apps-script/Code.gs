@@ -175,6 +175,8 @@ function doPost(e) {
         return jsonResponse_({ ok: true, data: deleteContestant(body.id) });
       case 'updateContestantStatus':
         return jsonResponse_({ ok: true, data: updateContestantStatus(body.id, body.status) });
+      case 'promoteContestants':
+        return jsonResponse_({ ok: true, data: promoteContestants(body.payload) });
       case 'saveJudge':
         return jsonResponse_({ ok: true, data: saveJudge(body.payload) });
       case 'deleteJudge':
@@ -564,6 +566,65 @@ function updateContestantStatus(id, status) {
   const targetIdx = rows.findIndex(r => r.id === id);
   sheet.getRange(targetIdx + 2, 8).setValue(status);
   return { id, status };
+}
+
+function promoteContestants(payload) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const contestantIds = Array.isArray(payload && payload.contestantIds) ? payload.contestantIds : [];
+    const targetRound = String(payload && payload.targetRound || '').trim();
+    if (contestantIds.length === 0) throw new Error('กรุณาเลือกผู้เข้าแข่งขันอย่างน้อย 1 คน');
+    if (!targetRound) throw new Error('กรุณาระบุรอบเป้าหมาย');
+
+    const sheet = getSheet_(SHEET_NAMES.CONTESTANTS);
+    ensureContestantHeaders_(sheet);
+    const rows = getAllRows_(SHEET_NAMES.CONTESTANTS);
+
+    const existingIds = rows.map(r => r.id);
+    const targetRows = rows.filter(r => String(r.round) === targetRound);
+    let nextOrder = targetRows.reduce((max, r) => Math.max(max, Number(r.order || 0)), 0) + 1;
+
+    let promotedCount = 0;
+    let skippedCount = 0;
+
+    contestantIds.forEach(cid => {
+      const src = rows.find(r => r.id === cid);
+      if (!src) return;
+
+      const alreadyInTarget = targetRows.some(
+        t => String(t.no) === String(src.no) && String(t.name).trim() === String(src.name).trim()
+      );
+      if (alreadyInTarget) {
+        skippedCount++;
+        return;
+      }
+
+      const newId = generateNextId_(existingIds, 'C');
+      existingIds.push(newId);
+
+      const newRow = [
+        newId,
+        String(src.no),
+        String(src.name).trim(),
+        String(src.song || '').trim(),
+        String(src.artist || '').trim(),
+        targetRound,
+        nextOrder++,
+        'waiting',
+        String(src.photoUrl || '').trim(),
+        String(src.phone || '').trim(),
+      ];
+      sheet.appendRow(newRow);
+      targetRows.push({ no: src.no, name: src.name });
+      promotedCount++;
+    });
+
+    calculateResults(targetRound);
+    return { promotedCount, skippedCount, targetRound };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function saveJudge(payload) {

@@ -183,6 +183,14 @@ export const singingApi = {
     return callPost(baseUrl, { action: 'updateContestantStatus', auth, id, status });
   },
 
+  promoteContestants(
+    baseUrl: string,
+    auth: AuthSession,
+    payload: { contestantIds: string[]; targetRound: string }
+  ): Promise<{ promotedCount: number; skippedCount: number; targetRound: string }> {
+    return callPost(baseUrl, { action: 'promoteContestants', auth, payload });
+  },
+
   saveJudge(baseUrl: string, auth: AuthSession, payload: Partial<Judge>): Promise<{ id: string }> {
     return callPost<{ id: string }>(baseUrl, { action: 'saveJudge', auth, payload });
   },

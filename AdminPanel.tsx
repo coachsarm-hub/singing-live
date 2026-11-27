@@ -112,6 +112,8 @@ export function AdminPanel({
   });
   const [couponGen, setCouponGen] = useState({ count: 10, points: 1, note: 'ขายหน้างาน' });
   const [manualVote, setManualVote] = useState({ contestantId: '', points: 1, note: 'คะแนนหน้างาน' });
+  const [selectedPromoteIds, setSelectedPromoteIds] = useState<string[]>([]);
+  const [promoteTargetRound, setPromoteTargetRound] = useState('2');
 
   const showToast = (text: string, type: 'ok' | 'err' = 'ok') => {
     setToast({ text, type });
@@ -144,11 +146,19 @@ export function AdminPanel({
           votePricePerPoint: Number(data.settings.votePricePerPoint || 10),
         });
         singingApi.getVoteAdminData(apiUrl, session).then(setVoteAdmin).catch(() => {});
-        if (!selectedRound) setSelectedRound(data.round);
+        setSelectedPromoteIds([]);
+        if (!selectedRound) {
+          setSelectedRound(data.round);
+          setPromoteTargetRound(String(Math.min(3, Number(data.round || 1) + 1)));
+        }
       } else {
         const data = await singingApi.getJudgeData(apiUrl, session, selectedRound || undefined);
         setJudgeData(data);
-        if (!selectedRound) setSelectedRound(data.round);
+        setSelectedPromoteIds([]);
+        if (!selectedRound) {
+          setSelectedRound(data.round);
+          setPromoteTargetRound(String(Math.min(3, Number(data.round || 1) + 1)));
+        }
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'โหลดข้อมูลไม่สำเร็จ', 'err');
@@ -980,6 +990,34 @@ export function AdminPanel({
                         <td>{c.song}</td>
                         <td className="action-cell">
                           <button type="button" className="btn-sm" onClick={() => setEditingContestant(c)}>แก้ไข</button>
+                          {Number(selectedRound || 1) < 3 && (
+                            <button
+                              type="button"
+                              className="btn-sm"
+                              onClick={async () => {
+                                const nextR = String(Number(selectedRound || 1) + 1);
+                                setLoading(true);
+                                try {
+                                  const res = await singingApi.promoteContestants(apiUrl, session, {
+                                    contestantIds: [c.id],
+                                    targetRound: nextR,
+                                  });
+                                  showToast(
+                                    res.promotedCount > 0
+                                      ? `ส่ง ${c.name} เข้ารอบที่ ${nextR} แล้ว`
+                                      : `${c.name} อยู่ในรอบที่ ${nextR} แล้ว`
+                                  );
+                                  await refreshData();
+                                } catch (err) {
+                                  showToast(err instanceof Error ? err.message : 'ส่งเข้ารอบไม่สำเร็จ', 'err');
+                                } finally {
+                                  setLoading(false);
+                                }
+                              }}
+                            >
+                              เข้ารอบ {Number(selectedRound || 1) + 1}
+                            </button>
+                          )}
                           <button type="button" className="btn-sm btn-danger" onClick={() => handleDeleteContestant(c.id)}>
                             <Trash2 size={13} />
                           </button>
@@ -1148,10 +1186,67 @@ export function AdminPanel({
                 <RefreshCw size={15} /> คำนวณผลใหม่
               </button>
             </div>
+
+            <div className="url-config-box" style={{ marginBottom: 14 }}>
+              <label>ส่งผู้เข้าแข่งขันเข้ารอบถัดไป (คัดลอกชื่อ, หมายเลข, รูปภาพ และเบอร์โทรอัตโนมัติ)</label>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                {[3, 5, 10].map(n => (
+                  <button
+                    key={n}
+                    type="button"
+                    className="btn-sm"
+                    onClick={() =>
+                      setSelectedPromoteIds((adminData?.results ?? []).slice(0, n).map(r => r.contestantId))
+                    }
+                  >
+                    เลือก Top {n}
+                  </button>
+                ))}
+                <button type="button" className="btn-sm" onClick={() => setSelectedPromoteIds([])}>
+                  ล้างที่เลือก
+                </button>
+                <select
+                  className="round-select"
+                  value={promoteTargetRound}
+                  onChange={e => setPromoteTargetRound(e.target.value)}
+                >
+                  <option value="2">ส่งไปรอบที่ 2 (รอบรองฯ)</option>
+                  <option value="3">ส่งไปรอบที่ 3 (ชิงชนะเลิศ)</option>
+                </select>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  disabled={loading || selectedPromoteIds.length === 0}
+                  onClick={async () => {
+                    setLoading(true);
+                    try {
+                      const res = await singingApi.promoteContestants(apiUrl, session, {
+                        contestantIds: selectedPromoteIds,
+                        targetRound: promoteTargetRound,
+                      });
+                      showToast(
+                        `ส่งเข้ารอบที่ ${res.targetRound} สำเร็จ ${res.promotedCount} คน` +
+                          (res.skippedCount > 0 ? ` (ข้ามที่ซ้ำ ${res.skippedCount} คน)` : '')
+                      );
+                      setSelectedPromoteIds([]);
+                      await refreshData();
+                    } catch (err) {
+                      showToast(err instanceof Error ? err.message : 'ส่งเข้ารอบไม่สำเร็จ', 'err');
+                    } finally {
+                      setLoading(false);
+                    }
+                  }}
+                >
+                  ส่งเข้ารอบที่ {promoteTargetRound} ({selectedPromoteIds.length} คน)
+                </button>
+              </div>
+            </div>
+
             <div className="table-wrap">
               <table className="admin-table">
                 <thead>
                   <tr>
+                    <th style={{ width: 34 }}>เลือก</th>
                     <th>อันดับ</th>
                     <th>หมายเลข</th>
                     <th>ชื่อ</th>
@@ -1161,20 +1256,37 @@ export function AdminPanel({
                   </tr>
                 </thead>
                 <tbody>
-                  {(adminData?.results ?? []).map(r => (
-                    <tr key={r.contestantId}>
-                      <td><strong>{r.rank > 0 ? `#${r.rank}` : '—'}</strong></td>
-                      <td>#{r.no}</td>
-                      <td><b>{r.name}</b></td>
-                      <td><strong>{r.totalScore.toFixed(1)}</strong></td>
-                      <td>{r.averageScore.toFixed(2)}</td>
-                      <td>
-                        <span className={r.isComplete ? 'status-pill done' : 'status-pill waiting'}>
-                          {r.scoredJudges} / {r.expectedJudges} ท่าน
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
+                  {(adminData?.results ?? []).map(r => {
+                    const checked = selectedPromoteIds.includes(r.contestantId);
+                    return (
+                      <tr key={r.contestantId}>
+                        <td>
+                          <input
+                            type="checkbox"
+                            style={{ width: 'auto' }}
+                            checked={checked}
+                            onChange={e => {
+                              if (e.target.checked) {
+                                setSelectedPromoteIds(prev => [...prev, r.contestantId]);
+                              } else {
+                                setSelectedPromoteIds(prev => prev.filter(id => id !== r.contestantId));
+                              }
+                            }}
+                          />
+                        </td>
+                        <td><strong>{r.rank > 0 ? `#${r.rank}` : '—'}</strong></td>
+                        <td>#{r.no}</td>
+                        <td><b>{r.name}</b></td>
+                        <td><strong>{r.totalScore.toFixed(1)}</strong></td>
+                        <td>{r.averageScore.toFixed(2)}</td>
+                        <td>
+                          <span className={r.isComplete ? 'status-pill done' : 'status-pill waiting'}>
+                            {r.scoredJudges} / {r.expectedJudges} ท่าน
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
