@@ -14,6 +14,7 @@ export function RegisterForm({ initialApiUrl }: { initialApiUrl?: string }) {
   const [name, setName] = useState('');
   const [song, setSong] = useState('');
   const [artist, setArtist] = useState('');
+  const [phone, setPhone] = useState('');
   const [photoUrl, setPhotoUrl] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -52,6 +53,7 @@ export function RegisterForm({ initialApiUrl }: { initialApiUrl?: string }) {
         name: name.trim(),
         song: song.trim(),
         artist: artist.trim(),
+        phone: phone.trim(),
         photoUrl: photoUrl.trim(),
       });
       setSubmitted(res);
@@ -67,6 +69,7 @@ export function RegisterForm({ initialApiUrl }: { initialApiUrl?: string }) {
     setName('');
     setSong('');
     setArtist('');
+    setPhone('');
     setPhotoUrl('');
     setError('');
   };
@@ -141,6 +144,17 @@ export function RegisterForm({ initialApiUrl }: { initialApiUrl?: string }) {
                 placeholder="เช่น Palmy"
                 value={artist}
                 onChange={e => setArtist(e.target.value)}
+              />
+            </div>
+
+            <div className="form-field">
+              <label>เบอร์โทรติดต่อ *</label>
+              <input
+                type="tel"
+                placeholder="เช่น 081-234-5678"
+                value={phone}
+                onChange={e => setPhone(e.target.value)}
+                required
               />
             </div>
 

@@ -196,7 +196,7 @@ export const singingApi = {
 
   registerContestant(
     baseUrl: string,
-    payload: { name: string; song: string; artist?: string; photoUrl?: string }
+    payload: { name: string; song: string; artist?: string; phone?: string; photoUrl?: string }
   ): Promise<{ id: string; no: string; name: string; song: string; artist: string; round: string }> {
     return callPost(baseUrl, { action: 'registerContestant', payload });
   },

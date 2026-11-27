@@ -12,6 +12,7 @@ export interface Contestant {
   order: number;
   status: ContestantStatus;
   photoUrl?: string;
+  phone?: string;
 }
 
 export interface Judge {

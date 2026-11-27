@@ -27,13 +27,13 @@ function setupSheets() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
 
   ensureSheet_(ss, SHEET_NAMES.CONTESTANTS, [
-    'id', 'no', 'name', 'song', 'artist', 'round', 'order', 'status', 'photoUrl',
+    'id', 'no', 'name', 'song', 'artist', 'round', 'order', 'status', 'photoUrl', 'phone',
   ], [
-    ['C001', '01', 'พิมพ์ชนก วัฒนกุล', 'เธอทั้งนั้น', 'Groove Riders', '1', 1, 'done', ''],
-    ['C002', '02', 'ธนกร ศรีสวัสดิ์', 'ฤดูที่แตกต่าง', 'บอย โกสิยพงษ์', '1', 2, 'done', ''],
-    ['C003', '03', 'ณัฐชา พรหมมา', 'ซ่อนกลิ่น', 'Palmy', '1', 3, 'live', ''],
-    ['C004', '04', 'กิตติพงษ์ อินทร์แก้ว', 'แสงสุดท้าย', 'Bodyslam', '1', 4, 'waiting', ''],
-    ['C005', '05', 'อรทัย แสงจันทร์', 'ลืมไป', 'Wanyai', '1', 5, 'waiting', ''],
+    ['C001', '01', 'พิมพ์ชนก วัฒนกุล', 'เธอทั้งนั้น', 'Groove Riders', '1', 1, 'done', '', ''],
+    ['C002', '02', 'ธนกร ศรีสวัสดิ์', 'ฤดูที่แตกต่าง', 'บอย โกสิยพงษ์', '1', 2, 'done', '', ''],
+    ['C003', '03', 'ณัฐชา พรหมมา', 'ซ่อนกลิ่น', 'Palmy', '1', 3, 'live', '', ''],
+    ['C004', '04', 'กิตติพงษ์ อินทร์แก้ว', 'แสงสุดท้าย', 'Bodyslam', '1', 4, 'waiting', '', ''],
+    ['C005', '05', 'อรทัย แสงจันทร์', 'ลืมไป', 'Wanyai', '1', 5, 'waiting', '', ''],
   ]);
 
   ensureSheet_(ss, SHEET_NAMES.JUDGES, [
@@ -436,6 +436,7 @@ function saveContestant(payload) {
     Number(payload.order || rows.length + 1),
     payload.status || 'waiting',
     String(payload.photoUrl || '').trim(),
+    String(payload.phone || '').trim(),
   ];
 
   const existingIndex = rows.findIndex(r => r.id === id);
@@ -484,6 +485,7 @@ function registerContestant(payload) {
       order,
       'waiting',
       String(payload.photoUrl || '').trim(),
+      String(payload.phone || '').trim(),
     ];
 
     sheet.appendRow(rowData);

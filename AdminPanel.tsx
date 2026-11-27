@@ -841,6 +841,12 @@ export function AdminPanel({
                     value={editingContestant.artist || ''}
                     onChange={e => setEditingContestant({ ...editingContestant, artist: e.target.value })}
                   />
+                  <input
+                    type="tel"
+                    placeholder="เบอร์โทรติดต่อ"
+                    value={editingContestant.phone || ''}
+                    onChange={e => setEditingContestant({ ...editingContestant, phone: e.target.value })}
+                  />
                   <div className="photo-upload-box">
                     <div className="photo-upload-controls">
                       <input
@@ -921,7 +927,10 @@ export function AdminPanel({
                                 alt={c.name}
                               />
                             )}
-                            <b>{c.name}</b>
+                            <div>
+                              <b>{c.name}</b>
+                              {c.phone && <small style={{ display: 'block', color: '#94a3b8' }}>{c.phone}</small>}
+                            </div>
                           </div>
                         </td>
                         <td>{c.song}</td>
