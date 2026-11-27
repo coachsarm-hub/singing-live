@@ -1,0 +1,872 @@
+/**
+ * Singing Live Contest — Google Apps Script Backend
+ * 
+ * Sheets used:
+ * - Contestants: id | no | name | song | artist | round | order | status
+ * - Judges:      id | name | role | pin | active
+ * - Criteria:    id | name | maxScore | weight | order
+ * - Scores:      contestantId | judgeId | round | subScores | totalScore | updatedAt
+ * - Settings:    key | value
+ * - Results:     round | contestantId | no | name | totalScore | averageScore | scoredJudges | expectedJudges | isComplete | rank | updatedAt
+ */
+
+const SHEET_NAMES = {
+  CONTESTANTS: 'Contestants',
+  JUDGES: 'Judges',
+  CRITERIA: 'Criteria',
+  SCORES: 'Scores',
+  SETTINGS: 'Settings',
+  RESULTS: 'Results',
+};
+
+// ==========================================
+// 1. INITIAL SETUP (Run once from Apps Script Editor)
+// ==========================================
+
+function setupSheets() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+
+  ensureSheet_(ss, SHEET_NAMES.CONTESTANTS, [
+    'id', 'no', 'name', 'song', 'artist', 'round', 'order', 'status', 'photoUrl',
+  ], [
+    ['C001', '01', 'พิมพ์ชนก วัฒนกุล', 'เธอทั้งนั้น', 'Groove Riders', '1', 1, 'done', ''],
+    ['C002', '02', 'ธนกร ศรีสวัสดิ์', 'ฤดูที่แตกต่าง', 'บอย โกสิยพงษ์', '1', 2, 'done', ''],
+    ['C003', '03', 'ณัฐชา พรหมมา', 'ซ่อนกลิ่น', 'Palmy', '1', 3, 'live', ''],
+    ['C004', '04', 'กิตติพงษ์ อินทร์แก้ว', 'แสงสุดท้าย', 'Bodyslam', '1', 4, 'waiting', ''],
+    ['C005', '05', 'อรทัย แสงจันทร์', 'ลืมไป', 'Wanyai', '1', 5, 'waiting', ''],
+  ]);
+
+  ensureSheet_(ss, SHEET_NAMES.JUDGES, [
+    'id', 'name', 'role', 'pin', 'active',
+  ], [
+    ['J001', 'ครูปุ้ม', 'VOCAL COACH', '1111', true],
+    ['J002', 'พี่หนึ่ง', 'MUSIC PRODUCER', '2222', true],
+    ['J003', 'คุณแอน', 'ARTIST', '3333', true],
+  ]);
+
+  ensureSheet_(ss, SHEET_NAMES.CRITERIA, [
+    'id', 'name', 'maxScore', 'order',
+  ], [
+    ['CR01', 'น้ำเสียงและเทคนิค', 40, 1],
+    ['CR02', 'จังหวะและทำนอง', 30, 2],
+    ['CR03', 'อารมณ์และการสื่อสาร', 30, 3],
+  ]);
+
+  ensureSheet_(ss, SHEET_NAMES.SCORES, [
+    'contestantId', 'judgeId', 'round', 'subScores', 'totalScore', 'updatedAt',
+  ], [
+    ['C001', 'J001', '1', '{"CR01":37,"CR02":28,"CR03":27}', 92, new Date().toISOString()],
+    ['C001', 'J002', '1', '{"CR01":36,"CR02":28,"CR03":28}', 92, new Date().toISOString()],
+    ['C001', 'J003', '1', '{"CR01":38,"CR02":27,"CR03":28}', 93, new Date().toISOString()],
+    ['C002', 'J001', '1', '{"CR01":38,"CR02":29,"CR03":29}', 96, new Date().toISOString()],
+    ['C002', 'J002', '1', '{"CR01":39,"CR02":28,"CR03":28}', 95, new Date().toISOString()],
+    ['C002', 'J003', '1', '{"CR01":38,"CR02":29,"CR03":29}', 96, new Date().toISOString()],
+  ]);
+
+  ensureSheet_(ss, SHEET_NAMES.SETTINGS, [
+    'key', 'value',
+  ], [
+    ['showName', 'เสียงใหม่'],
+    ['showSubtitle', 'THE VOICE OF TOMORROW'],
+    ['edition', '2026'],
+    ['currentRound', '1'],
+    ['roundName', 'รอบคัดเลือก'],
+    ['totalRounds', '3'],
+    ['displayMode', 'auto'], // auto | force_show | force_hide
+    ['allowJudgeEdit', 'true'],
+    ['tickerText', 'ร่วมส่งกำลังใจให้ผู้เข้าแข่งขันคนโปรดของคุณ #เสียงใหม่2026'],
+    ['adminPin', '9999'],
+  ]);
+
+  ensureSheet_(ss, SHEET_NAMES.RESULTS, [
+    'round', 'contestantId', 'no', 'name', 'totalScore', 'averageScore',
+    'scoredJudges', 'expectedJudges', 'isComplete', 'rank', 'updatedAt',
+  ], []);
+
+  calculateResults('1');
+  return 'Setup complete!';
+}
+
+function ensureSheet_(ss, name, headers, defaultRows) {
+  let sheet = ss.getSheetByName(name);
+  if (!sheet) {
+    sheet = ss.insertSheet(name);
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+    if (defaultRows && defaultRows.length > 0) {
+      sheet.getRange(2, 1, defaultRows.length, headers.length).setValues(defaultRows);
+    }
+  }
+  return sheet;
+}
+
+// ==========================================
+// 2. WEB APP ENTRYPOINTS (GET / POST)
+// ==========================================
+
+function doGet(e) {
+  try {
+    const action = (e && e.parameter && e.parameter.action) || 'getDisplayData';
+    const round = e && e.parameter && e.parameter.round;
+
+    switch (action) {
+      case 'getDisplayData':
+        return jsonResponse_({ ok: true, data: getDisplayData() });
+      case 'getPublicContestants':
+        return jsonResponse_({ ok: true, data: getContestants(round) });
+      default:
+        return jsonResponse_({ ok: false, error: 'Unknown GET action: ' + action });
+    }
+  } catch (err) {
+    return jsonResponse_({ ok: false, error: err.message || String(err) });
+  }
+}
+
+function doPost(e) {
+  try {
+    const body = e && e.postData && e.postData.contents
+      ? JSON.parse(e.postData.contents)
+      : {};
+    const action = body.action;
+    const auth = body.auth || {};
+
+    if (action === 'authLogin') {
+      return jsonResponse_(authLogin(body.role, body.pin, body.judgeId));
+    }
+    if (action === 'getDisplayData') {
+      return jsonResponse_({ ok: true, data: getDisplayData() });
+    }
+    if (action === 'registerContestant') {
+      return jsonResponse_({ ok: true, data: registerContestant(body.payload) });
+    }
+
+    // Judge or Admin actions
+    if (action === 'getJudgeData') {
+      const actor = verifyAuth_(auth, ['admin', 'judge']);
+      return jsonResponse_({ ok: true, data: getJudgeData(actor, body.round) });
+    }
+    if (action === 'saveScore') {
+      const actor = verifyAuth_(auth, ['admin', 'judge']);
+      return jsonResponse_({ ok: true, data: saveScore(body.payload, actor) });
+    }
+
+    // Admin-only actions
+    verifyAuth_(auth, ['admin']);
+
+    switch (action) {
+      case 'getAdminData':
+        return jsonResponse_({ ok: true, data: getAdminData(body.round) });
+      case 'saveContestant':
+        return jsonResponse_({ ok: true, data: saveContestant(body.payload) });
+      case 'deleteContestant':
+        return jsonResponse_({ ok: true, data: deleteContestant(body.id) });
+      case 'updateContestantStatus':
+        return jsonResponse_({ ok: true, data: updateContestantStatus(body.id, body.status) });
+      case 'saveJudge':
+        return jsonResponse_({ ok: true, data: saveJudge(body.payload) });
+      case 'deleteJudge':
+        return jsonResponse_({ ok: true, data: deleteJudge(body.id) });
+      case 'saveCriteria':
+        return jsonResponse_({ ok: true, data: saveCriteria(body.payload) });
+      case 'updateSettings':
+        return jsonResponse_({ ok: true, data: updateSettings(body.payload) });
+      case 'calculateResults':
+        return jsonResponse_({ ok: true, data: calculateResults(body.round) });
+      default:
+        return jsonResponse_({ ok: false, error: 'Unknown POST action: ' + action });
+    }
+  } catch (err) {
+    return jsonResponse_({ ok: false, error: err.message || String(err) });
+  }
+}
+
+function jsonResponse_(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+// ==========================================
+// 3. AUTHENTICATION
+// ==========================================
+
+function authLogin(role, pin, judgeId) {
+  const settings = getSettingsMap_();
+  const cleanPin = String(pin || '').trim();
+
+  if (role === 'admin') {
+    if (cleanPin && cleanPin === String(settings.adminPin || '9999')) {
+      return { ok: true, data: { role: 'admin', name: 'ผู้ดูแลระบบ (Admin)' } };
+    }
+    return { ok: false, error: 'รหัส PIN สำหรับ Admin ไม่ถูกต้อง' };
+  }
+
+  if (role === 'judge') {
+    const judges = getAllRows_(SHEET_NAMES.JUDGES);
+    const judge = judges.find(j => j.id === judgeId && isTruthy_(j.active));
+    if (!judge) {
+      return { ok: false, error: 'ไม่พบข้อมูลกรรมการที่เปิดใช้งาน' };
+    }
+    if (cleanPin && cleanPin === String(judge.pin || '').trim()) {
+      return {
+        ok: true,
+        data: { role: 'judge', judgeId: judge.id, name: judge.name, judgeRole: judge.role },
+      };
+    }
+    return { ok: false, error: 'รหัส PIN ของกรรมการไม่ถูกต้อง' };
+  }
+
+  return { ok: false, error: 'กรุณาระบุบทบาทผู้ใช้งาน' };
+}
+
+function verifyAuth_(auth, allowedRoles) {
+  if (!auth || !auth.role || allowedRoles.indexOf(auth.role) === -1) {
+    throw new Error('ไม่มีสิทธิ์เข้าถึงฟังก์ชันนี้');
+  }
+  const res = authLogin(auth.role, auth.pin, auth.judgeId);
+  if (!res.ok) {
+    throw new Error(res.error || 'การยืนยันตัวตนล้มเหลว');
+  }
+  return res.data;
+}
+
+// ==========================================
+// 4. PUBLIC DISPLAY DATA (Polled by /singing-live)
+// ==========================================
+
+function getDisplayData() {
+  const settings = getSettingsMap_();
+  const currentRound = String(settings.currentRound || '1');
+  const displayMode = String(settings.displayMode || 'auto');
+
+  const allContestants = getAllRows_(SHEET_NAMES.CONTESTANTS)
+    .filter(c => String(c.round) === currentRound)
+    .sort((a, b) => Number(a.order || 0) - Number(b.order || 0));
+
+  const activeJudges = getAllRows_(SHEET_NAMES.JUDGES)
+    .filter(j => isTruthy_(j.active));
+
+  const criteria = getAllRows_(SHEET_NAMES.CRITERIA)
+    .sort((a, b) => Number(a.order || 0) - Number(b.order || 0));
+
+  const roundScores = getAllRows_(SHEET_NAMES.SCORES)
+    .filter(s => String(s.round) === currentRound);
+
+  const results = calculateResults(currentRound, true);
+  const resultMap = {};
+  results.forEach(r => { resultMap[r.contestantId] = r; });
+
+  const currentContestant =
+    allContestants.find(c => c.status === 'live') ||
+    allContestants.find(c => c.status === 'waiting') ||
+    allContestants[allContestants.length - 1] ||
+    null;
+
+  const nextContestant = allContestants.find(c => c.status === 'waiting' && (!currentContestant || c.id !== currentContestant.id)) || null;
+
+  let currentScores = [];
+  let currentTotal = 0;
+  let currentAverage = 0;
+  let allJudgesScored = false;
+  let showCurrentScore = false;
+
+  if (currentContestant) {
+    const scoresForCurrent = roundScores.filter(s => s.contestantId === currentContestant.id);
+    const scoreByJudge = {};
+    scoresForCurrent.forEach(s => { scoreByJudge[s.judgeId] = s; });
+
+    const scoredCount = activeJudges.filter(j => Boolean(scoreByJudge[j.id])).length;
+    allJudgesScored = activeJudges.length > 0 && scoredCount === activeJudges.length;
+
+    if (displayMode === 'force_show') {
+      showCurrentScore = scoredCount > 0;
+    } else if (displayMode === 'force_hide') {
+      showCurrentScore = false;
+    } else {
+      // 'auto': reveal immediately once all active judges have scored
+      showCurrentScore = allJudgesScored;
+    }
+
+    currentScores = activeJudges.map(j => {
+      const s = scoreByJudge[j.id];
+      return {
+        judgeId: j.id,
+        judgeName: j.name,
+        judgeRole: j.role,
+        hasScored: Boolean(s),
+        score: showCurrentScore && s ? Number(s.totalScore) : null,
+      };
+    });
+
+    const cResult = resultMap[currentContestant.id];
+    if (showCurrentScore && cResult) {
+      currentTotal = Number(cResult.totalScore || 0);
+      currentAverage = Number(cResult.averageScore || 0);
+    }
+  }
+
+  // Leaderboard only shows contestants whose scores are complete (or all if force_show)
+  const leaderboard = results
+    .filter(r => displayMode === 'force_show' ? r.scoredJudges > 0 : r.isComplete)
+    .filter(() => displayMode !== 'force_hide')
+    .sort((a, b) => Number(a.rank) - Number(b.rank));
+
+  return {
+    settings: {
+      showName: settings.showName || 'เสียงใหม่',
+      showSubtitle: settings.showSubtitle || 'THE VOICE OF TOMORROW',
+      edition: settings.edition || '2026',
+      currentRound,
+      roundName: settings.roundName || ('รอบที่ ' + currentRound),
+      totalRounds: Number(settings.totalRounds || 3),
+      displayMode,
+      tickerText: settings.tickerText || '',
+    },
+    currentContestant,
+    nextContestant,
+    currentJudges: currentScores,
+    currentScoreSummary: {
+      showScore: showCurrentScore,
+      allJudgesScored,
+      scoredJudges: currentScores.filter(j => j.hasScored).length,
+      expectedJudges: activeJudges.length,
+      totalScore: currentTotal,
+      averageScore: currentAverage,
+    },
+    leaderboard,
+    totalContestantsInRound: allContestants.length,
+    criteria,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+// ==========================================
+// 5. ADMIN & JUDGE DATA READERS
+// ==========================================
+
+function getAdminData(roundParam) {
+  const settings = getSettingsMap_();
+  const round = String(roundParam || settings.currentRound || '1');
+  const contestants = getAllRows_(SHEET_NAMES.CONTESTANTS)
+    .sort((a, b) => Number(a.round || 1) - Number(b.round || 1) || Number(a.order || 0) - Number(b.order || 0));
+  const judges = getAllRows_(SHEET_NAMES.JUDGES);
+  const criteria = getAllRows_(SHEET_NAMES.CRITERIA)
+    .sort((a, b) => Number(a.order || 0) - Number(b.order || 0));
+  const scores = getAllRows_(SHEET_NAMES.SCORES)
+    .filter(s => String(s.round) === round)
+    .map(s => ({
+      ...s,
+      subScores: parseJsonSafe_(s.subScores, {}),
+      totalScore: Number(s.totalScore || 0),
+    }));
+  const results = calculateResults(round, true);
+
+  return {
+    settings,
+    round,
+    contestants,
+    judges,
+    criteria,
+    scores,
+    results,
+  };
+}
+
+function getJudgeData(actor, roundParam) {
+  const settings = getSettingsMap_();
+  const round = String(roundParam || settings.currentRound || '1');
+  const contestants = getAllRows_(SHEET_NAMES.CONTESTANTS)
+    .filter(c => String(c.round) === round)
+    .sort((a, b) => Number(a.order || 0) - Number(b.order || 0));
+  const criteria = getAllRows_(SHEET_NAMES.CRITERIA)
+    .sort((a, b) => Number(a.order || 0) - Number(b.order || 0));
+  const scores = getAllRows_(SHEET_NAMES.SCORES)
+    .filter(s => String(s.round) === round && (!actor.judgeId || s.judgeId === actor.judgeId))
+    .map(s => ({
+      ...s,
+      subScores: parseJsonSafe_(s.subScores, {}),
+      totalScore: Number(s.totalScore || 0),
+    }));
+
+  return {
+    settings: {
+      showName: settings.showName,
+      currentRound: settings.currentRound,
+      roundName: settings.roundName,
+      allowJudgeEdit: isTruthy_(settings.allowJudgeEdit),
+    },
+    round,
+    contestants,
+    criteria,
+    myScores: scores,
+  };
+}
+
+function getContestants(roundParam) {
+  const settings = getSettingsMap_();
+  const round = String(roundParam || settings.currentRound || '1');
+  return getAllRows_(SHEET_NAMES.CONTESTANTS)
+    .filter(c => String(c.round) === round)
+    .sort((a, b) => Number(a.order || 0) - Number(b.order || 0));
+}
+
+// ==========================================
+// 6. MUTATIONS (CONTESTANTS, JUDGES, SCORES, SETTINGS)
+// ==========================================
+
+function saveContestant(payload) {
+  if (!payload || !payload.name) throw new Error('กรุณาระบุชื่อผู้เข้าแข่งขัน');
+
+  const sheet = getSheet_(SHEET_NAMES.CONTESTANTS);
+  const rows = getAllRows_(SHEET_NAMES.CONTESTANTS);
+  const round = String(payload.round || getSettingsMap_().currentRound || '1');
+
+  let id = payload.id;
+  if (!id) {
+    id = generateNextId_(rows.map(r => r.id), 'C');
+  }
+
+  const rowData = [
+    id,
+    String(payload.no || padZero_(rows.length + 1, 2)),
+    String(payload.name).trim(),
+    String(payload.song || '').trim(),
+    String(payload.artist || '').trim(),
+    round,
+    Number(payload.order || rows.length + 1),
+    payload.status || 'waiting',
+    String(payload.photoUrl || '').trim(),
+  ];
+
+  const existingIndex = rows.findIndex(r => r.id === id);
+  if (existingIndex >= 0) {
+    sheet.getRange(existingIndex + 2, 1, 1, rowData.length).setValues([rowData]);
+  } else {
+    sheet.appendRow(rowData);
+  }
+
+  calculateResults(round);
+  return { id };
+}
+
+function registerContestant(payload) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const settings = getSettingsMap_();
+    if (String(settings.allowRegistration || 'true').toLowerCase() === 'false') {
+      throw new Error('ขณะนี้ปิดรับสมัครแล้ว กรุณาติดต่อผู้จัดงาน');
+    }
+    if (!payload || !String(payload.name || '').trim()) {
+      throw new Error('กรุณากรอกชื่อ-นามสกุลผู้เข้าแข่งขัน');
+    }
+    if (!String(payload.song || '').trim()) {
+      throw new Error('กรุณากรอกชื่อเพลงที่ใช้ประกวด');
+    }
+
+    const sheet = getSheet_(SHEET_NAMES.CONTESTANTS);
+    const rows = getAllRows_(SHEET_NAMES.CONTESTANTS);
+    const round = '1';
+    const roundRows = rows.filter(r => String(r.round) === round);
+
+    const id = generateNextId_(rows.map(r => r.id), 'C');
+    const nextNoNum = roundRows.reduce((max, r) => Math.max(max, parseInt(r.no, 10) || 0), 0) + 1;
+    const no = padZero_(nextNoNum, 2);
+    const order = roundRows.reduce((max, r) => Math.max(max, Number(r.order || 0)), 0) + 1;
+
+    const rowData = [
+      id,
+      no,
+      String(payload.name).trim(),
+      String(payload.song).trim(),
+      String(payload.artist || '').trim(),
+      round,
+      order,
+      'waiting',
+      String(payload.photoUrl || '').trim(),
+    ];
+
+    sheet.appendRow(rowData);
+    calculateResults(round);
+
+    return {
+      id,
+      no,
+      name: rowData[2],
+      song: rowData[3],
+      artist: rowData[4],
+      round,
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function deleteContestant(id) {
+  if (!id) throw new Error('กรุณาระบุรหัสผู้เข้าแข่งขัน');
+  deleteRowsWhere_(SHEET_NAMES.CONTESTANTS, row => row.id === id);
+  deleteRowsWhere_(SHEET_NAMES.SCORES, row => row.contestantId === id);
+  const round = String(getSettingsMap_().currentRound || '1');
+  calculateResults(round);
+  return { deleted: id };
+}
+
+function updateContestantStatus(id, status) {
+  const valid = ['waiting', 'live', 'done'];
+  if (valid.indexOf(status) === -1) throw new Error('สถานะไม่ถูกต้อง');
+
+  const sheet = getSheet_(SHEET_NAMES.CONTESTANTS);
+  const rows = getAllRows_(SHEET_NAMES.CONTESTANTS);
+  const target = rows.find(r => r.id === id);
+  if (!target) throw new Error('ไม่พบผู้เข้าแข่งขัน: ' + id);
+
+  const targetRound = String(target.round);
+
+  // If setting a contestant to 'live', mark any currently 'live' contestant in the same round as 'done'
+  if (status === 'live') {
+    rows.forEach((r, idx) => {
+      if (String(r.round) === targetRound && r.status === 'live' && r.id !== id) {
+        sheet.getRange(idx + 2, 8).setValue('done');
+      }
+    });
+  }
+
+  const targetIdx = rows.findIndex(r => r.id === id);
+  sheet.getRange(targetIdx + 2, 8).setValue(status);
+  return { id, status };
+}
+
+function saveJudge(payload) {
+  if (!payload || !payload.name) throw new Error('กรุณาระบุชื่อกรรมการ');
+  const sheet = getSheet_(SHEET_NAMES.JUDGES);
+  const rows = getAllRows_(SHEET_NAMES.JUDGES);
+  const id = payload.id || generateNextId_(rows.map(r => r.id), 'J');
+
+  const rowData = [
+    id,
+    String(payload.name).trim(),
+    String(payload.role || 'JUDGE').trim(),
+    String(payload.pin || '1234').trim(),
+    payload.active !== undefined ? Boolean(payload.active) : true,
+  ];
+
+  const existingIndex = rows.findIndex(r => r.id === id);
+  if (existingIndex >= 0) {
+    sheet.getRange(existingIndex + 2, 1, 1, rowData.length).setValues([rowData]);
+  } else {
+    sheet.appendRow(rowData);
+  }
+
+  const round = String(getSettingsMap_().currentRound || '1');
+  calculateResults(round);
+  return { id };
+}
+
+function deleteJudge(id) {
+  if (!id) throw new Error('กรุณาระบุรหัสกรรมการ');
+  deleteRowsWhere_(SHEET_NAMES.JUDGES, row => row.id === id);
+  const round = String(getSettingsMap_().currentRound || '1');
+  calculateResults(round);
+  return { deleted: id };
+}
+
+function saveCriteria(criteriaList) {
+  if (!Array.isArray(criteriaList) || criteriaList.length === 0) {
+    throw new Error('ต้องมีเกณฑ์การให้คะแนนอย่างน้อย 1 ข้อ');
+  }
+  const sheet = getSheet_(SHEET_NAMES.CRITERIA);
+  const lastRow = sheet.getLastRow();
+  if (lastRow > 1) {
+    sheet.getRange(2, 1, lastRow - 1, 4).clearContent();
+  }
+  const rows = criteriaList.map((c, idx) => [
+    c.id || ('CR' + padZero_(idx + 1, 2)),
+    String(c.name).trim(),
+    Number(c.maxScore || 10),
+    Number(c.order || idx + 1),
+  ]);
+  sheet.getRange(2, 1, rows.length, 4).setValues(rows);
+  return { count: rows.length };
+}
+
+function saveScore(payload, actor) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const settings = getSettingsMap_();
+    const round = String(payload.round || settings.currentRound || '1');
+    const contestantId = payload.contestantId;
+    const judgeId = actor.role === 'judge' ? actor.judgeId : payload.judgeId;
+
+    if (!contestantId || !judgeId) {
+      throw new Error('ข้อมูลผู้เข้าแข่งขันหรือกรรมการไม่ครบถ้วน');
+    }
+
+    const contestants = getAllRows_(SHEET_NAMES.CONTESTANTS);
+    if (!contestants.some(c => c.id === contestantId && String(c.round) === round)) {
+      throw new Error('ไม่พบผู้เข้าแข่งขันในรอบนี้');
+    }
+
+    const judges = getAllRows_(SHEET_NAMES.JUDGES);
+    if (!judges.some(j => j.id === judgeId && isTruthy_(j.active))) {
+      throw new Error('ไม่พบกรรมการที่เปิดใช้งาน');
+    }
+
+    const criteria = getAllRows_(SHEET_NAMES.CRITERIA);
+    const subScores = payload.subScores || {};
+    let totalScore = 0;
+
+    criteria.forEach(cr => {
+      const val = Number(subScores[cr.id]);
+      const max = Number(cr.maxScore);
+      if (isNaN(val) || val < 0 || val > max) {
+        throw new Error('คะแนน "' + cr.name + '" ต้องอยู่ระหว่าง 0 ถึง ' + max);
+      }
+      totalScore += val;
+    });
+
+    const sheet = getSheet_(SHEET_NAMES.SCORES);
+    const rows = getAllRows_(SHEET_NAMES.SCORES);
+    const existingIdx = rows.findIndex(
+      s => s.contestantId === contestantId && s.judgeId === judgeId && String(s.round) === round
+    );
+
+    if (existingIdx >= 0 && actor.role === 'judge' && !isTruthy_(settings.allowJudgeEdit)) {
+      throw new Error('ระบบไม่อนุญาตให้กรรมการแก้ไขคะแนนหลังบันทึกแล้ว กรุณาติดต่อ Admin');
+    }
+
+    const nowIso = new Date().toISOString();
+    const rowData = [
+      contestantId,
+      judgeId,
+      round,
+      JSON.stringify(subScores),
+      Number(totalScore.toFixed(2)),
+      nowIso,
+    ];
+
+    if (existingIdx >= 0) {
+      sheet.getRange(existingIdx + 2, 1, 1, rowData.length).setValues([rowData]);
+    } else {
+      sheet.appendRow(rowData);
+    }
+
+    const results = calculateResults(round);
+    return { contestantId, judgeId, round, totalScore, results };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function updateSettings(payload) {
+  if (!payload || typeof payload !== 'object') throw new Error('ข้อมูลการตั้งค่าไม่ถูกต้อง');
+  const sheet = getSheet_(SHEET_NAMES.SETTINGS);
+  const rows = getAllRows_(SHEET_NAMES.SETTINGS);
+
+  Object.keys(payload).forEach(key => {
+    const val = String(payload[key]);
+    const idx = rows.findIndex(r => r.key === key);
+    if (idx >= 0) {
+      sheet.getRange(idx + 2, 2).setValue(val);
+    } else {
+      sheet.appendRow([key, val]);
+      rows.push({ key, value: val });
+    }
+  });
+
+  if (payload.currentRound) {
+    calculateResults(String(payload.currentRound));
+  }
+  return getSettingsMap_();
+}
+
+// ==========================================
+// 7. RESULTS CALCULATION & RANKING
+// ==========================================
+
+function calculateResults(roundParam, readOnlyIfPossible) {
+  const settings = getSettingsMap_();
+  const round = String(roundParam || settings.currentRound || '1');
+
+  const contestants = getAllRows_(SHEET_NAMES.CONTESTANTS)
+    .filter(c => String(c.round) === round);
+  const activeJudges = getAllRows_(SHEET_NAMES.JUDGES)
+    .filter(j => isTruthy_(j.active));
+  const activeJudgeIds = activeJudges.map(j => j.id);
+  const expectedJudges = activeJudgeIds.length;
+
+  const criteria = getAllRows_(SHEET_NAMES.CRITERIA)
+    .sort((a, b) => Number(a.order || 0) - Number(b.order || 0));
+  const primaryCriterionId = criteria[0] ? criteria[0].id : null;
+
+  const roundScores = getAllRows_(SHEET_NAMES.SCORES)
+    .filter(s => String(s.round) === round && activeJudgeIds.indexOf(s.judgeId) >= 0);
+
+  const nowIso = new Date().toISOString();
+
+  const computed = contestants.map(c => {
+    const cScores = roundScores.filter(s => s.contestantId === c.id);
+    const totalScore = cScores.reduce((sum, s) => sum + Number(s.totalScore || 0), 0);
+    const scoredJudges = cScores.length;
+    const averageScore = scoredJudges > 0 ? totalScore / scoredJudges : 0;
+    const isComplete = expectedJudges > 0 && scoredJudges === expectedJudges;
+
+    // Tie-breaker 1: Primary criterion total (e.g. Vocal score)
+    const primaryScore = primaryCriterionId
+      ? cScores.reduce((sum, s) => {
+          const parsed = parseJsonSafe_(s.subScores, {});
+          return sum + Number(parsed[primaryCriterionId] || 0);
+        }, 0)
+      : 0;
+
+    return {
+      round,
+      contestantId: c.id,
+      no: c.no,
+      name: c.name,
+      song: c.song,
+      artist: c.artist,
+      status: c.status,
+      photoUrl: c.photoUrl || '',
+      order: Number(c.order || 0),
+      totalScore: Number(totalScore.toFixed(2)),
+      averageScore: Number(averageScore.toFixed(2)),
+      primaryScore: Number(primaryScore.toFixed(2)),
+      scoredJudges,
+      expectedJudges,
+      isComplete,
+      rank: 0,
+      updatedAt: nowIso,
+    };
+  });
+
+  // Sort: higher totalScore -> higher primaryScore -> lower stage order
+  computed.sort((a, b) => {
+    if (b.totalScore !== a.totalScore) return b.totalScore - a.totalScore;
+    if (b.primaryScore !== a.primaryScore) return b.primaryScore - a.primaryScore;
+    return a.order - b.order;
+  });
+
+  let currentRank = 0;
+  computed.forEach((item, idx) => {
+    if (item.scoredJudges === 0) {
+      item.rank = 0;
+    } else if (
+      idx > 0 &&
+      item.totalScore === computed[idx - 1].totalScore &&
+      item.primaryScore === computed[idx - 1].primaryScore
+    ) {
+      item.rank = computed[idx - 1].rank;
+    } else {
+      currentRank = idx + 1;
+      item.rank = currentRank;
+    }
+  });
+
+  if (!readOnlyIfPossible) {
+    const sheet = getSheet_(SHEET_NAMES.RESULTS);
+    const existing = getAllRows_(SHEET_NAMES.RESULTS);
+    const kept = existing.filter(r => String(r.round) !== round);
+    const combined = kept.concat(computed);
+
+    const lastRow = sheet.getLastRow();
+    if (lastRow > 1) {
+      sheet.getRange(2, 1, lastRow - 1, 11).clearContent();
+    }
+    if (combined.length > 0) {
+      const rowsToWrite = combined.map(r => [
+        r.round,
+        r.contestantId,
+        r.no,
+        r.name,
+        r.totalScore,
+        r.averageScore,
+        r.scoredJudges,
+        r.expectedJudges,
+        r.isComplete,
+        r.rank,
+        r.updatedAt,
+      ]);
+      sheet.getRange(2, 1, rowsToWrite.length, 11).setValues(rowsToWrite);
+    }
+  }
+
+  return computed;
+}
+
+// ==========================================
+// 8. HELPERS
+// ==========================================
+
+function getSheet_(name) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(name);
+  if (!sheet) throw new Error('ไม่พบแท็บ "' + name + '" กรุณารัน setupSheets() ก่อน');
+  return sheet;
+}
+
+function getAllRows_(sheetName) {
+  const sheet = getSheet_(sheetName);
+  const data = sheet.getDataRange().getValues();
+  if (data.length <= 1) return [];
+  const headers = data[0].map(h => String(h).trim());
+  const rows = [];
+  for (let i = 1; i < data.length; i++) {
+    const row = data[i];
+    if (row.every(cell => cell === '' || cell === null)) continue;
+    const obj = {};
+    headers.forEach((h, idx) => {
+      obj[h] = row[idx];
+    });
+    rows.push(obj);
+  }
+  return rows;
+}
+
+function deleteRowsWhere_(sheetName, predicate) {
+  const sheet = getSheet_(sheetName);
+  const rows = getAllRows_(sheetName);
+  for (let i = rows.length - 1; i >= 0; i--) {
+    if (predicate(rows[i])) {
+      sheet.deleteRow(i + 2);
+    }
+  }
+}
+
+function getSettingsMap_() {
+  const rows = getAllRows_(SHEET_NAMES.SETTINGS);
+  const map = {};
+  rows.forEach(r => {
+    if (r.key) map[String(r.key).trim()] = r.value;
+  });
+  return map;
+}
+
+function generateNextId_(existingIds, prefix) {
+  let maxNum = 0;
+  existingIds.forEach(id => {
+    const match = String(id || '').match(/(\d+)$/);
+    if (match) {
+      const n = parseInt(match[1], 10);
+      if (n > maxNum) maxNum = n;
+    }
+  });
+  return prefix + padZero_(maxNum + 1, 3);
+}
+
+function padZero_(num, len) {
+  return String(num).padStart(len, '0');
+}
+
+function isTruthy_(val) {
+  return val === true || String(val).toLowerCase() === 'true' || val === 1;
+}
+
+function parseJsonSafe_(str, fallback) {
+  if (typeof str === 'object' && str !== null) return str;
+  try {
+    return JSON.parse(str);
+  } catch (e) {
+    return fallback;
+  }
+}
