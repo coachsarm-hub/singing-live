@@ -19,9 +19,10 @@ const DEPRECATED_URLS = [
   'https://script.google.com/macros/s/AKfycbwA-zRKndu3wXlRN-d2_MUHkP4E4v2u_76n2d7BrPuM_oDHZBlavAagB51j0eChKNpXHQ/exec',
   'https://script.google.com/macros/s/AKfycbwJokytKbymjft87eMNUVGvh6Vg3ok2mnSDLWTgJrMom1K5AkiBgt3FEs9RmK0F_z4k/exec',
   'https://script.google.com/macros/s/AKfycbyrRMN1wq6I3UwqsM_zTH8rQ5Hslyx3OU6s6NtVdiGIgsvn-HVa34AfnM3UsCzUiJXp/exec',
+  'https://script.google.com/macros/s/AKfycbya0mHYZ7zE20aHMAf1p5QC6UNQ6zmCAv0OF2pTivhbhR2oedXzrN4c0BHuDu-1XDFS/exec',
 ];
 const DEFAULT_APPS_SCRIPT_URL =
-  'https://script.google.com/macros/s/AKfycbya0mHYZ7zE20aHMAf1p5QC6UNQ6zmCAv0OF2pTivhbhR2oedXzrN4c0BHuDu-1XDFS/exec';
+  'https://script.google.com/macros/s/AKfycbyYfdVTJdkulogpecAHQs_9ThZD8pZaI3TX1ybHx6FpR8_bJQloTJKJ6mzMBW-hF0N-/exec';
 
 export function getAppsScriptUrl(explicitUrl?: string): string {
   if (explicitUrl) return explicitUrl.trim();
