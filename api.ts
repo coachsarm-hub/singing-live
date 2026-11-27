@@ -11,6 +11,9 @@ import type {
 } from './types';
 
 const STORAGE_KEY_URL = 'singing_live_apps_script_url';
+const DEPRECATED_URLS = [
+  'https://script.google.com/macros/s/AKfycbwA-zRKndu3wXlRN-d2_MUHkP4E4v2u_76n2d7BrPuM_oDHZBlavAagB51j0eChKNpXHQ/exec',
+];
 const DEFAULT_APPS_SCRIPT_URL =
   'https://script.google.com/macros/s/AKfycbwJokytKbymjft87eMNUVGvh6Vg3ok2mnSDLWTgJrMom1K5AkiBgt3FEs9RmK0F_z4k/exec';
 
@@ -21,7 +24,12 @@ export function getAppsScriptUrl(explicitUrl?: string): string {
     const fromQuery = params.get('api');
     if (fromQuery) return fromQuery.trim();
     const fromStorage = window.localStorage.getItem(STORAGE_KEY_URL);
-    if (fromStorage) return fromStorage.trim();
+    if (fromStorage && !DEPRECATED_URLS.includes(fromStorage.trim())) {
+      return fromStorage.trim();
+    }
+    if (fromStorage && DEPRECATED_URLS.includes(fromStorage.trim())) {
+      window.localStorage.removeItem(STORAGE_KEY_URL);
+    }
   }
   const envUrl =
     (typeof import.meta !== 'undefined' &&
