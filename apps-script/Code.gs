@@ -414,11 +414,31 @@ function getDisplayData() {
         : [],
     },
     announcement: buildAnnouncement_(settings, allContestants, resultMap),
+    subAwards: buildSubAwards_(settings, allContestants),
     updatedAt: new Date().toISOString(),
   };
 
   setCacheJson_(CACHE_KEYS.DISPLAY_DATA, payload, 30);
   return payload;
+}
+
+function buildSubAwards_(settings, allContestants) {
+  const rawList = parseJsonSafe_(settings.subAwardsJson, []);
+  if (!Array.isArray(rawList) || rawList.length === 0) return [];
+  const allRows = getAllRows_(SHEET_NAMES.CONTESTANTS);
+  return rawList.map(item => {
+    const cid = String(item.contestantId || '').trim();
+    const c = cid ? (allContestants.find(x => x.id === cid) || allRows.find(x => x.id === cid)) : null;
+    return {
+      id: String(item.id || ''),
+      title: String(item.title || ''),
+      contestantId: cid,
+      no: c ? String(c.no) : String(item.no || ''),
+      name: c ? String(c.name) : String(item.name || ''),
+      photoUrl: c ? String(c.photoUrl || '') : '',
+      scoreText: String(item.scoreText || ''),
+    };
+  });
 }
 
 function buildAnnouncement_(settings, allContestants, resultMap) {

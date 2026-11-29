@@ -313,56 +313,91 @@ export function SingingLiveDisplay({ apiUrl: propApiUrl, pollIntervalMs = 4000 }
       {liveData?.announcement && liveData.announcement.mode !== 'none' && (
         <div className="award-overlay" role="dialog" aria-live="polite">
           <div className="award-spotlight" aria-hidden="true" />
-          <div className="award-card">
-            <div className="award-kicker">
-              {liveData.announcement.mode === 'popular' ? <Flower2 size={18} /> : <Trophy size={18} />}
-              <span>{liveData.announcement.subtitle || `${showName} ${edition}`}</span>
-            </div>
-
-            <h2 className="award-title">{liveData.announcement.title}</h2>
-
-            {liveData.announcement.mode === 'suspense' ? (
-              <div className="award-suspense">
-                <div className="award-suspense-ring">
-                  <Crown size={54} />
-                </div>
-                <p>กำลังจะประกาศผลรางวัล... โปรดติดตาม!</p>
+          <div
+            className={`award-stage-layout ${
+              (liveData.subAwards?.length ?? 0) > 0 ? 'has-sub-awards' : ''
+            }`}
+          >
+            <div className="award-card">
+              <div className="award-kicker">
+                {liveData.announcement.mode === 'popular' ? <Flower2 size={18} /> : <Trophy size={18} />}
+                <span>{liveData.announcement.subtitle || `${showName} ${edition}`}</span>
               </div>
-            ) : (
-              <div className="award-winner-body">
-                {normalizePhotoUrl(liveData.announcement.photoUrl) ? (
-                  <div className="award-photo-frame">
-                    <img
-                      src={normalizePhotoUrl(liveData.announcement.photoUrl)}
-                      alt={liveData.announcement.name || 'ผู้ได้รับรางวัล'}
-                    />
+
+              <h2 className="award-title">{liveData.announcement.title}</h2>
+
+              {liveData.announcement.mode === 'suspense' ? (
+                <div className="award-suspense">
+                  <div className="award-suspense-ring">
+                    <Crown size={54} />
+                  </div>
+                  <p>กำลังจะประกาศผลรางวัล... โปรดติดตาม!</p>
+                </div>
+              ) : (
+                <div className="award-winner-body">
+                  {normalizePhotoUrl(liveData.announcement.photoUrl) ? (
+                    <div className="award-photo-frame">
+                      <img
+                        src={normalizePhotoUrl(liveData.announcement.photoUrl)}
+                        alt={liveData.announcement.name || 'ผู้ได้รับรางวัล'}
+                      />
+                      {liveData.announcement.no && (
+                        <span className="award-no-badge">#{liveData.announcement.no}</span>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="award-trophy-fallback">
+                      <Crown size={64} />
+                      {liveData.announcement.no && <b>#{liveData.announcement.no}</b>}
+                    </div>
+                  )}
+
+                  <div className="award-winner-info">
                     {liveData.announcement.no && (
-                      <span className="award-no-badge">#{liveData.announcement.no}</span>
+                      <span className="award-contestant-tag">CONTESTANT #{liveData.announcement.no}</span>
+                    )}
+                    <h3>{liveData.announcement.name || '—'}</h3>
+                    {liveData.announcement.song && (
+                      <p className="award-song">
+                        <Music2 size={18} /> {liveData.announcement.song}
+                        {liveData.announcement.artist ? ` — ${liveData.announcement.artist}` : ''}
+                      </p>
+                    )}
+                    {liveData.announcement.scoreText && (
+                      <div className="award-score-pill">{liveData.announcement.scoreText}</div>
                     )}
                   </div>
-                ) : (
-                  <div className="award-trophy-fallback">
-                    <Crown size={64} />
-                    {liveData.announcement.no && <b>#{liveData.announcement.no}</b>}
-                  </div>
-                )}
-
-                <div className="award-winner-info">
-                  {liveData.announcement.no && (
-                    <span className="award-contestant-tag">CONTESTANT #{liveData.announcement.no}</span>
-                  )}
-                  <h3>{liveData.announcement.name || '—'}</h3>
-                  {liveData.announcement.song && (
-                    <p className="award-song">
-                      <Music2 size={18} /> {liveData.announcement.song}
-                      {liveData.announcement.artist ? ` — ${liveData.announcement.artist}` : ''}
-                    </p>
-                  )}
-                  {liveData.announcement.scoreText && (
-                    <div className="award-score-pill">{liveData.announcement.scoreText}</div>
-                  )}
                 </div>
-              </div>
+              )}
+            </div>
+
+            {(liveData.subAwards?.length ?? 0) > 0 && (
+              <aside className="sub-awards-panel">
+                <div className="sub-awards-head">
+                  <span><Sparkles size={15} /> ทำเนียบรางวัล</span>
+                  <small>HONORS &amp; AWARDS</small>
+                </div>
+                <div className="sub-awards-list">
+                  {liveData.subAwards!.map((sa, idx) => {
+                    const thumb = normalizePhotoUrl(sa.photoUrl);
+                    return (
+                      <div key={sa.id || idx} className="sub-award-row">
+                        <div className="sub-award-rank">{idx + 1}</div>
+                        {thumb ? (
+                          <img className="sub-award-avatar" src={thumb} alt={sa.name} />
+                        ) : (
+                          <div className="sub-award-icon"><Trophy size={16} /></div>
+                        )}
+                        <div className="sub-award-copy">
+                          <span className="sub-award-title">{sa.title}</span>
+                          <b>{sa.no ? `#${sa.no} ` : ''}{sa.name}</b>
+                          {sa.scoreText && <small>{sa.scoreText}</small>}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </aside>
             )}
           </div>
         </div>

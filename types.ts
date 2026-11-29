@@ -135,6 +135,17 @@ export interface ShowSettings {
   announcementSubtitle?: string;
   announcementContestantId?: string;
   announcementScoreText?: string;
+  subAwardsJson?: string;
+}
+
+export interface SubAwardItem {
+  id: string;
+  title: string;
+  contestantId?: string;
+  no?: string;
+  name: string;
+  photoUrl?: string;
+  scoreText?: string;
 }
 
 export interface AwardAnnouncement {
@@ -180,6 +191,7 @@ export interface DisplayData {
     standings: VoteStanding[];
   };
   announcement?: AwardAnnouncement;
+  subAwards?: SubAwardItem[];
   updatedAt: string;
 }
 

@@ -37,6 +37,7 @@ import type {
   Criterion,
   DisplayMode,
   Judge,
+  SubAwardItem,
   VoteCoupon,
   VoteMode,
   VoteStanding,
@@ -116,6 +117,9 @@ export function AdminPanel({
   const [promoteTargetRound, setPromoteTargetRound] = useState('2');
   const [resetIncludeVotes, setResetIncludeVotes] = useState(true);
   const [customAward, setCustomAward] = useState({ title: 'รางวัลพิเศษยอดเยี่ยม', contestantId: '', scoreText: '' });
+  const [subAwards, setSubAwards] = useState<SubAwardItem[]>([]);
+  const [autoAddSubAward, setAutoAddSubAward] = useState(true);
+  const [newSubAward, setNewSubAward] = useState({ title: '', contestantId: '', scoreText: '' });
 
   const showToast = (text: string, type: 'ok' | 'err' = 'ok') => {
     setToast({ text, type });
@@ -137,6 +141,12 @@ export function AdminPanel({
           tickerText: String(data.settings.tickerText ?? ''),
         });
         setCriteriaDraft(data.criteria || []);
+        try {
+          const parsed = JSON.parse(String(data.settings.subAwardsJson || '[]'));
+          setSubAwards(Array.isArray(parsed) ? parsed : []);
+        } catch {
+          setSubAwards([]);
+        }
         setVoteConfig({
           voteEnabled: String(data.settings.voteEnabled ?? 'true').toLowerCase() !== 'false',
           voteMode: (String(data.settings.voteMode || 'both') as VoteMode) || 'both',
@@ -592,6 +602,22 @@ export function AdminPanel({
     }
   };
 
+  const saveSubAwardsList = async (nextList: SubAwardItem[], toastMsg?: string) => {
+    setLoading(true);
+    try {
+      await singingApi.updateSettings(apiUrl, session, {
+        subAwardsJson: JSON.stringify(nextList),
+      });
+      setSubAwards(nextList);
+      if (toastMsg) showToast(toastMsg);
+      await refreshData();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'บันทึกรายการรางวัลย่อยไม่สำเร็จ', 'err');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const triggerAnnouncement = async (opts: {
     mode: 'none' | 'suspense' | 'winner' | 'popular' | 'custom';
     title: string;
@@ -600,12 +626,29 @@ export function AdminPanel({
   }) => {
     setLoading(true);
     try {
+      let nextSubAwards = subAwards;
+      if (autoAddSubAward && opts.mode !== 'none' && opts.mode !== 'suspense' && opts.contestantId) {
+        const c = (adminData?.contestants ?? []).find(x => x.id === opts.contestantId);
+        const item: SubAwardItem = {
+          id: 'SA-' + Date.now(),
+          title: opts.title,
+          contestantId: opts.contestantId,
+          no: c?.no || '',
+          name: c?.name || '',
+          scoreText: opts.scoreText || '',
+        };
+        const filtered = subAwards.filter(s => s.title !== opts.title);
+        nextSubAwards = [...filtered, item];
+      }
+
       await singingApi.updateSettings(apiUrl, session, {
         announcementMode: opts.mode,
         announcementTitle: opts.title,
         announcementContestantId: opts.contestantId || '',
         announcementScoreText: opts.scoreText || '',
+        subAwardsJson: JSON.stringify(nextSubAwards),
       });
+      setSubAwards(nextSubAwards);
       showToast(
         opts.mode === 'none'
           ? 'ปิดหน้าประกาศรางวัลบนจอ TV แล้ว'
@@ -1246,7 +1289,17 @@ export function AdminPanel({
             </div>
 
             <div className="url-config-box" style={{ marginBottom: 14 }}>
-              <label>🏆 ประกาศผลรางวัลนักร้องขึ้นจอ TV ทันที</label>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+                <label style={{ marginBottom: 0 }}>🏆 ประกาศผลรางวัลนักร้องขึ้นจอ TV ทันที</label>
+                <label className="checkbox-inline" style={{ margin: 0, fontSize: '0.8rem' }}>
+                  <input
+                    type="checkbox"
+                    checked={autoAddSubAward}
+                    onChange={e => setAutoAddSubAward(e.target.checked)}
+                  />
+                  สะสมลงรายการข้างจออัตโนมัติ
+                </label>
+              </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
                 <button
                   type="button"
@@ -1988,6 +2041,133 @@ export function AdminPanel({
                   </button>
                 </div>
               </form>
+            </div>
+
+            <div className="panel-card">
+              <div className="card-head">
+                <h2><Sliders size={18} /> จัดการรายการรางวัลย่อยข้างจอรางวัลหลัก</h2>
+                {subAwards.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn-sm btn-danger"
+                    onClick={() => saveSubAwardsList([], 'ล้างรายการรางวัลย่อยทั้งหมดแล้ว')}
+                  >
+                    ล้างทั้งหมด
+                  </button>
+                )}
+              </div>
+
+              <form
+                className="inline-form"
+                onSubmit={e => {
+                  e.preventDefault();
+                  if (!newSubAward.title.trim() || !newSubAward.contestantId) return;
+                  const c = (adminData?.contestants ?? []).find(x => x.id === newSubAward.contestantId);
+                  const next: SubAwardItem[] = [
+                    ...subAwards,
+                    {
+                      id: 'SA-' + Date.now(),
+                      title: newSubAward.title.trim(),
+                      contestantId: newSubAward.contestantId,
+                      no: c?.no || '',
+                      name: c?.name || '',
+                      scoreText: newSubAward.scoreText.trim(),
+                    },
+                  ];
+                  setNewSubAward({ title: '', contestantId: '', scoreText: '' });
+                  saveSubAwardsList(next, 'เพิ่มรางวัลย่อยข้างจอแล้ว');
+                }}
+              >
+                <input
+                  placeholder="ชื่อรางวัลย่อย (เช่น รองชนะเลิศอันดับ 1 / ขวัญใจมหาชน)"
+                  value={newSubAward.title}
+                  onChange={e => setNewSubAward({ ...newSubAward, title: e.target.value })}
+                  required
+                />
+                <select
+                  value={newSubAward.contestantId}
+                  onChange={e => setNewSubAward({ ...newSubAward, contestantId: e.target.value })}
+                  required
+                >
+                  <option value="">-- เลือกผู้ได้รับรางวัล --</option>
+                  {roundContestants.map(c => (
+                    <option key={c.id} value={c.id}>#{c.no} {c.name}</option>
+                  ))}
+                </select>
+                <input
+                  placeholder="คะแนน / ข้อความสั้น (เช่น 287.0 คะแนน หรือ 💐 50 ดอก)"
+                  value={newSubAward.scoreText}
+                  onChange={e => setNewSubAward({ ...newSubAward, scoreText: e.target.value })}
+                />
+                <button type="submit" className="btn-secondary" disabled={loading}>
+                  <Plus size={15} /> เพิ่มลงรายการข้างจอ
+                </button>
+              </form>
+
+              <div style={{ display: 'grid', gap: 8 }}>
+                {subAwards.length === 0 ? (
+                  <small style={{ color: '#94a3b8' }}>ยังไม่มีรายการรางวัลย่อย (จะแสดงด้านขวาเมื่อประกาศรางวัล)</small>
+                ) : (
+                  subAwards.map((sa, idx) => (
+                    <div
+                      key={sa.id || idx}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        padding: '8px 10px',
+                        borderRadius: 9,
+                        background: '#0b0f19',
+                        border: '1px solid rgba(255,255,255,0.08)',
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: '0.78rem', color: '#fbbf24', fontWeight: 700 }}>{sa.title}</div>
+                        <div style={{ fontSize: '0.88rem' }}>
+                          {sa.no ? `#${sa.no} ` : ''}{sa.name}
+                          {sa.scoreText ? ` · ${sa.scoreText}` : ''}
+                        </div>
+                      </div>
+                      <div className="action-cell" style={{ flexShrink: 0 }}>
+                        {idx > 0 && (
+                          <button
+                            type="button"
+                            className="btn-sm"
+                            onClick={() => {
+                              const copy = [...subAwards];
+                              [copy[idx - 1], copy[idx]] = [copy[idx], copy[idx - 1]];
+                              saveSubAwardsList(copy);
+                            }}
+                          >
+                            ↑
+                          </button>
+                        )}
+                        {idx < subAwards.length - 1 && (
+                          <button
+                            type="button"
+                            className="btn-sm"
+                            onClick={() => {
+                              const copy = [...subAwards];
+                              [copy[idx + 1], copy[idx]] = [copy[idx], copy[idx + 1]];
+                              saveSubAwardsList(copy);
+                            }}
+                          >
+                            ↓
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="btn-sm btn-danger"
+                          onClick={() => saveSubAwardsList(subAwards.filter((_, i) => i !== idx), 'ลบรางวัลย่อยแล้ว')}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
             </div>
 
             <div className="panel-card" style={{ borderColor: 'rgba(239, 68, 68, 0.35)' }}>
