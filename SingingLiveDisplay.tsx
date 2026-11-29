@@ -309,6 +309,65 @@ export function SingingLiveDisplay({ apiUrl: propApiUrl, pollIntervalMs = 4000 }
         <div className="ticker"><span>✦</span> {tickerText}</div>
         <div className="footer-right"><span className="powered">POWERED BY</span><b>LIVE<span>ON</span></b></div>
       </footer>
+
+      {liveData?.announcement && liveData.announcement.mode !== 'none' && (
+        <div className="award-overlay" role="dialog" aria-live="polite">
+          <div className="award-spotlight" aria-hidden="true" />
+          <div className="award-card">
+            <div className="award-kicker">
+              {liveData.announcement.mode === 'popular' ? <Flower2 size={18} /> : <Trophy size={18} />}
+              <span>{liveData.announcement.subtitle || `${showName} ${edition}`}</span>
+            </div>
+
+            <h2 className="award-title">{liveData.announcement.title}</h2>
+
+            {liveData.announcement.mode === 'suspense' ? (
+              <div className="award-suspense">
+                <div className="award-suspense-ring">
+                  <Crown size={54} />
+                </div>
+                <p>กำลังจะประกาศผลรางวัล... โปรดติดตาม!</p>
+              </div>
+            ) : (
+              <div className="award-winner-body">
+                {normalizePhotoUrl(liveData.announcement.photoUrl) ? (
+                  <div className="award-photo-frame">
+                    <img
+                      src={normalizePhotoUrl(liveData.announcement.photoUrl)}
+                      alt={liveData.announcement.name || 'ผู้ได้รับรางวัล'}
+                    />
+                    {liveData.announcement.no && (
+                      <span className="award-no-badge">#{liveData.announcement.no}</span>
+                    )}
+                  </div>
+                ) : (
+                  <div className="award-trophy-fallback">
+                    <Crown size={64} />
+                    {liveData.announcement.no && <b>#{liveData.announcement.no}</b>}
+                  </div>
+                )}
+
+                <div className="award-winner-info">
+                  {liveData.announcement.no && (
+                    <span className="award-contestant-tag">CONTESTANT #{liveData.announcement.no}</span>
+                  )}
+                  <h3>{liveData.announcement.name || '—'}</h3>
+                  {liveData.announcement.song && (
+                    <p className="award-song">
+                      <Music2 size={18} /> {liveData.announcement.song}
+                      {liveData.announcement.artist ? ` — ${liveData.announcement.artist}` : ''}
+                    </p>
+                  )}
+                  {liveData.announcement.scoreText && (
+                    <div className="award-score-pill">{liveData.announcement.scoreText}</div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className={`update-toast ${highlight ? 'update-toast-show' : ''}`}><span /> ตารางคะแนนอัปเดตแล้ว</div>
     </main>
   );

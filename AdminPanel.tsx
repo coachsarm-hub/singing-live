@@ -115,6 +115,7 @@ export function AdminPanel({
   const [selectedPromoteIds, setSelectedPromoteIds] = useState<string[]>([]);
   const [promoteTargetRound, setPromoteTargetRound] = useState('2');
   const [resetIncludeVotes, setResetIncludeVotes] = useState(true);
+  const [customAward, setCustomAward] = useState({ title: 'รางวัลพิเศษยอดเยี่ยม', contestantId: '', scoreText: '' });
 
   const showToast = (text: string, type: 'ok' | 'err' = 'ok') => {
     setToast({ text, type });
@@ -591,6 +592,33 @@ export function AdminPanel({
     }
   };
 
+  const triggerAnnouncement = async (opts: {
+    mode: 'none' | 'suspense' | 'winner' | 'popular' | 'custom';
+    title: string;
+    contestantId?: string;
+    scoreText?: string;
+  }) => {
+    setLoading(true);
+    try {
+      await singingApi.updateSettings(apiUrl, session, {
+        announcementMode: opts.mode,
+        announcementTitle: opts.title,
+        announcementContestantId: opts.contestantId || '',
+        announcementScoreText: opts.scoreText || '',
+      });
+      showToast(
+        opts.mode === 'none'
+          ? 'ปิดหน้าประกาศรางวัลบนจอ TV แล้ว'
+          : `ส่ง "${opts.title}" ขึ้นจอ TV แล้ว`
+      );
+      await refreshData();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'อัปเดตหน้าจอ TV ไม่สำเร็จ', 'err');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleSaveEventSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!String(eventForm.showName ?? '').trim()) {
@@ -716,6 +744,35 @@ export function AdminPanel({
       </nav>
 
       <main className="admin-content">
+        {adminData?.settings.announcementMode && adminData.settings.announcementMode !== 'none' && (
+          <div
+            className="url-config-box"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              flexWrap: 'wrap',
+              borderColor: '#f59e0b',
+              background: 'rgba(245, 158, 11, 0.14)',
+              marginBottom: 16,
+            }}
+          >
+            <div>
+              <b style={{ color: '#fbbf24' }}>🏆 กำลังแสดงหน้าประกาศรางวัลบนจอ TV:</b>{' '}
+              <span>{adminData.settings.announcementTitle || adminData.settings.announcementMode}</span>
+            </div>
+            <button
+              type="button"
+              className="btn-sm btn-danger"
+              style={{ padding: '7px 14px' }}
+              onClick={() => triggerAnnouncement({ mode: 'none', title: '' })}
+            >
+              ปิดหน้าประกาศ (กลับสู่หน้าเวทีปกติ)
+            </button>
+          </div>
+        )}
+
         {/* 1. OVERVIEW */}
         {adminTab === 'overview' && (
           <>
@@ -1189,6 +1246,87 @@ export function AdminPanel({
             </div>
 
             <div className="url-config-box" style={{ marginBottom: 14 }}>
+              <label>🏆 ประกาศผลรางวัลนักร้องขึ้นจอ TV ทันที</label>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={loading}
+                  onClick={() =>
+                    triggerAnnouncement({
+                      mode: 'suspense',
+                      title: `ประกาศผล ${adminData?.settings.roundName || 'การแข่งขัน'}`,
+                    })
+                  }
+                >
+                  ✨ ลุ้นผล (เตรียมประกาศ...)
+                </button>
+                {(adminData?.results ?? [])[0] && (
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    disabled={loading}
+                    onClick={() => {
+                      const r = adminData!.results[0];
+                      triggerAnnouncement({
+                        mode: 'winner',
+                        title: 'รางวัลชนะเลิศ อันดับ 1',
+                        contestantId: r.contestantId,
+                        scoreText: `${r.totalScore.toFixed(1)} คะแนน`,
+                      });
+                    }}
+                  >
+                    <Trophy size={14} /> ขึ้นจอ: ชนะเลิศอันดับ 1
+                  </button>
+                )}
+                {(adminData?.results ?? [])[1] && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    disabled={loading}
+                    onClick={() => {
+                      const r = adminData!.results[1];
+                      triggerAnnouncement({
+                        mode: 'winner',
+                        title: 'รางวัลรองชนะเลิศ อันดับ 1',
+                        contestantId: r.contestantId,
+                        scoreText: `${r.totalScore.toFixed(1)} คะแนน`,
+                      });
+                    }}
+                  >
+                    ขึ้นจอ: รองฯ อันดับ 1
+                  </button>
+                )}
+                {(adminData?.results ?? [])[2] && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    disabled={loading}
+                    onClick={() => {
+                      const r = adminData!.results[2];
+                      triggerAnnouncement({
+                        mode: 'winner',
+                        title: 'รางวัลรองชนะเลิศ อันดับ 2',
+                        contestantId: r.contestantId,
+                        scoreText: `${r.totalScore.toFixed(1)} คะแนน`,
+                      });
+                    }}
+                  >
+                    ขึ้นจอ: รองฯ อันดับ 2
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  disabled={loading}
+                  onClick={() => triggerAnnouncement({ mode: 'none', title: '' })}
+                >
+                  ปิดหน้าประกาศ
+                </button>
+              </div>
+            </div>
+
+            <div className="url-config-box" style={{ marginBottom: 14 }}>
               <label>ส่งผู้เข้าแข่งขันเข้ารอบถัดไป (คัดลอกชื่อ, หมายเลข, รูปภาพ และเบอร์โทรอัตโนมัติ)</label>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
                 {[3, 5, 10].map(n => (
@@ -1254,6 +1392,7 @@ export function AdminPanel({
                     <th>คะแนนรวม</th>
                     <th>เฉลี่ย</th>
                     <th>กรรมการที่ให้คะแนน</th>
+                    <th>ประกาศขึ้นจอ</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1284,6 +1423,27 @@ export function AdminPanel({
                           <span className={r.isComplete ? 'status-pill done' : 'status-pill waiting'}>
                             {r.scoredJudges} / {r.expectedJudges} ท่าน
                           </span>
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn-sm"
+                            onClick={() =>
+                              triggerAnnouncement({
+                                mode: 'winner',
+                                title:
+                                  r.rank === 1
+                                    ? 'รางวัลชนะเลิศ อันดับ 1'
+                                    : r.rank > 0
+                                    ? `รางวัลอันดับที่ ${r.rank}`
+                                    : 'ขอแสดงความยินดี',
+                                contestantId: r.contestantId,
+                                scoreText: `${r.totalScore.toFixed(1)} คะแนน`,
+                              })
+                            }
+                          >
+                            ประกาศบนจอ
+                          </button>
                         </td>
                       </tr>
                     );
@@ -1566,7 +1726,27 @@ export function AdminPanel({
               </div>
 
               <div className="panel-card">
-                <h2>อันดับโหวต &amp; รหัสคูปองล่าสุด</h2>
+                <div className="card-head">
+                  <h2>อันดับโหวต &amp; รหัสคูปองล่าสุด</h2>
+                  {(voteAdmin?.standings ?? [])[0] && (
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      disabled={loading}
+                      onClick={() => {
+                        const top = voteAdmin!.standings[0];
+                        triggerAnnouncement({
+                          mode: 'popular',
+                          title: voteConfig.awardTitle || 'รางวัลขวัญใจมหาชน',
+                          contestantId: top.contestantId,
+                          scoreText: `💐 ${top.votes} ดอก`,
+                        });
+                      }}
+                    >
+                      <Award size={15} /> ขึ้นจอ: ประกาศรางวัลขวัญใจ
+                    </button>
+                  )}
+                </div>
                 <div style={{ display: 'grid', gap: 6, marginBottom: 12 }}>
                   {(voteAdmin?.standings ?? []).slice(0, 5).map((s, idx) => (
                     <div key={s.contestantId} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.88rem' }}>
@@ -1748,6 +1928,66 @@ export function AdminPanel({
                   </button>
                 </form>
               </div>
+            </div>
+
+            <div className="panel-card">
+              <h2><Award size={18} /> ประกาศรางวัลพิเศษกำหนดเองขึ้นจอ TV</h2>
+              <form
+                className="inline-form"
+                onSubmit={e => {
+                  e.preventDefault();
+                  if (!customAward.contestantId) return;
+                  triggerAnnouncement({
+                    mode: 'custom',
+                    title: customAward.title.trim() || 'รางวัลพิเศษ',
+                    contestantId: customAward.contestantId,
+                    scoreText: customAward.scoreText.trim(),
+                  });
+                }}
+              >
+                <div className="form-field">
+                  <label>ชื่อรางวัล</label>
+                  <input
+                    placeholder="เช่น รางวัลแต่งกายยอดเยี่ยม / ขวัญใจกรรมการ"
+                    value={customAward.title}
+                    onChange={e => setCustomAward({ ...customAward, title: e.target.value })}
+                    required
+                  />
+                </div>
+                <div className="form-field">
+                  <label>เลือกผู้ได้รับรางวัล</label>
+                  <select
+                    value={customAward.contestantId}
+                    onChange={e => setCustomAward({ ...customAward, contestantId: e.target.value })}
+                    required
+                  >
+                    <option value="">-- เลือกผู้เข้าแข่งขัน --</option>
+                    {roundContestants.map(c => (
+                      <option key={c.id} value={c.id}>#{c.no} {c.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="form-field">
+                  <label>ข้อความคะแนน / คำชมเพิ่มเติม (ไม่บังคับ)</label>
+                  <input
+                    placeholder="เช่น ยอดเยี่ยมแห่งปี"
+                    value={customAward.scoreText}
+                    onChange={e => setCustomAward({ ...customAward, scoreText: e.target.value })}
+                  />
+                </div>
+                <div className="inline-form-actions">
+                  <button type="submit" className="btn-primary" disabled={loading}>
+                    <Monitor size={15} /> ขึ้นจอประกาศรางวัลนี้
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => triggerAnnouncement({ mode: 'none', title: '' })}
+                  >
+                    ปิดหน้าประกาศ
+                  </button>
+                </div>
+              </form>
             </div>
 
             <div className="panel-card" style={{ borderColor: 'rgba(239, 68, 68, 0.35)' }}>

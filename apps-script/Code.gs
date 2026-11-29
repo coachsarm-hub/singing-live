@@ -413,11 +413,56 @@ function getDisplayData() {
           }))
         : [],
     },
+    announcement: buildAnnouncement_(settings, allContestants, resultMap),
     updatedAt: new Date().toISOString(),
   };
 
   setCacheJson_(CACHE_KEYS.DISPLAY_DATA, payload, 30);
   return payload;
+}
+
+function buildAnnouncement_(settings, allContestants, resultMap) {
+  const mode = String(settings.announcementMode || 'none');
+  if (mode === 'none') {
+    return { mode: 'none', title: '', subtitle: '' };
+  }
+  const title = String(settings.announcementTitle || (mode === 'popular' ? (settings.awardTitle || 'รางวัลขวัญใจมหาชน') : 'ขอแสดงความยินดี'));
+  const subtitle = String(settings.announcementSubtitle || (settings.showName ? (settings.showName + ' ' + (settings.edition || '')) : ''));
+  if (mode === 'suspense') {
+    return { mode: 'suspense', title, subtitle };
+  }
+
+  let targetId = String(settings.announcementContestantId || '').trim();
+  let scoreText = String(settings.announcementScoreText || '').trim();
+
+  if (mode === 'popular' && !targetId) {
+    const standings = computeVoteStandings_(allContestants);
+    if (standings[0]) {
+      targetId = standings[0].contestantId;
+      if (!scoreText) scoreText = '💐 ' + standings[0].votes + ' ดอก';
+    }
+  }
+
+  const c = allContestants.find(item => item.id === targetId) ||
+    getAllRows_(SHEET_NAMES.CONTESTANTS).find(item => item.id === targetId) ||
+    null;
+
+  if (!scoreText && c && resultMap[c.id]) {
+    scoreText = Number(resultMap[c.id].totalScore || 0).toFixed(1) + ' คะแนน';
+  }
+
+  return {
+    mode,
+    title,
+    subtitle,
+    contestantId: c ? c.id : '',
+    no: c ? String(c.no) : '',
+    name: c ? String(c.name) : '',
+    song: c ? String(c.song || '') : '',
+    artist: c ? String(c.artist || '') : '',
+    photoUrl: c ? String(c.photoUrl || '') : '',
+    scoreText,
+  };
 }
 
 // ==========================================

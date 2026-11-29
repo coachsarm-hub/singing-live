@@ -130,6 +130,24 @@ export interface ShowSettings {
   bankAccountNo?: string;
   bankAccountName?: string;
   votePricePerPoint?: number | string;
+  announcementMode?: 'none' | 'suspense' | 'winner' | 'popular' | 'custom';
+  announcementTitle?: string;
+  announcementSubtitle?: string;
+  announcementContestantId?: string;
+  announcementScoreText?: string;
+}
+
+export interface AwardAnnouncement {
+  mode: 'none' | 'suspense' | 'winner' | 'popular' | 'custom';
+  title: string;
+  subtitle: string;
+  contestantId?: string;
+  no?: string;
+  name?: string;
+  song?: string;
+  artist?: string;
+  photoUrl?: string;
+  scoreText?: string;
 }
 
 export interface DisplayJudgeScore {
@@ -161,6 +179,7 @@ export interface DisplayData {
     awardTitle: string;
     standings: VoteStanding[];
   };
+  announcement?: AwardAnnouncement;
   updatedAt: string;
 }
 
